@@ -127,9 +127,32 @@ test('devolucion', async ({ api, page }) => {
   }, { times: 1 });
   await page.getByRole('button', { name: 'Confirmar devolución' }).click();
   await expect(page.getByRole('button', { name: 'Reintentar' })).toBeVisible();
+  const secondTab = await page.context().newPage();
+  await secondTab.goto('/ventas');
+  const secondRetry = secondTab.getByRole('button', { name: 'Reintentar' });
+  await expect(secondRetry).toBeVisible();
+  let extraRequests = 0;
+  secondTab.on('request', req => {
+    if (req.url().endsWith(path(last.saleId))) extraRequests++;
+  });
   await page.reload();
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const endpoint = '**/' + path(last.saleId);
+  await page.route(endpoint, async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  const sending = page.waitForRequest(endpoint);
   await page.getByRole('button', { name: 'Reintentar' }).click();
+  await sending;
+  await secondRetry.click();
+  release();
   await expect(page.getByText(/Reembolso.*Bs 50,00/)).toBeVisible();
+  await expect(secondTab.getByRole('alert')).toContainText('otra pestaña');
+  await expect(secondTab.getByText(/Reembolso.*Bs/)).toHaveCount(0);
+  expect(extraRequests).toBe(0);
+  await secondTab.close();
   await page.getByRole('link', { name: 'Volver a caja' }).click();
   await expect(page.getByText('Bs 50,00', { exact: true })).toBeVisible();
 

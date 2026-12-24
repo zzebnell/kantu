@@ -114,24 +114,33 @@
     if (!pending || !online) return;
     busy = true;
     error = '';
+    result = undefined;
     const { saleId, command } = pending;
     try {
-      if ((await http<User>('/me')).userId !== account) throw new HttpError(403, 'wrong_account');
-      result = await http<Result>('/sales/' + saleId + '/returns', command, scope);
-    } catch (e) {
-      if (!(e instanceof HttpError) || ![404, 409, 422].includes(e.status)) {
-        error = 'No se pudo confirmar la operación. Revisa la conexión y tu sesión antes de reintentar.';
-        busy = false;
-        return;
-      }
-      error = e.code === 'insufficient_payment' ? 'Ese medio no cubre el importe. Usa los medios originales.'
-        : 'Operación rechazada. Revisa las cantidades disponibles, el motivo y el turno.';
-    }
-    sale = undefined;
-    try {
-      await navigator.locks.request(key, () => {
-        if (saved()?.command.operationId === command.operationId) localStorage.removeItem(key);
-        pending = saved();
+      // Only the tab that clears this operation may display the refund.
+      await navigator.locks.request(key, async () => {
+        const current = saved();
+        if (current?.command.operationId !== command.operationId) {
+          pending = current;
+          sale = undefined;
+          error = 'La operación ya se atendió en otra pestaña. Revisa el historial antes de entregar dinero.';
+          return;
+        }
+        let confirmed: Result | undefined;
+        try {
+          if ((await http<User>('/me')).userId !== account) throw new HttpError(403, 'wrong_account');
+          confirmed = await http<Result>('/sales/' + saleId + '/returns', command, scope);
+        } catch (e) {
+          if (!(e instanceof HttpError) || ![404, 409, 422].includes(e.status)) {
+            error = 'No se pudo confirmar la operación. Revisa la conexión y tu sesión antes de reintentar.';
+            return;
+          }
+          error = e.code === 'insufficient_payment' ? 'Ese medio no cubre el importe. Usa los medios originales.'
+            : 'Operación rechazada. Revisa las cantidades disponibles, el motivo y el turno.';
+        }
+        localStorage.removeItem(key);
+        pending = sale = undefined;
+        result = confirmed;
       });
     } catch {
       error = 'Revisa el almacenamiento y recarga la página.';
