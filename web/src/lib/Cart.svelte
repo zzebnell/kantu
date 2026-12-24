@@ -165,18 +165,24 @@
     });
   }
 
+  let generation = 0;
   async function readReceipt(id: string, print = false) {
+    const request = ++generation;
+    const current = () => request === generation && saleId === id;
     error = '';
     try {
-      receipt = await http<Receipt>('/sales/' + id, undefined, scope);
+      const data = await http<Receipt>('/sales/' + id, undefined, scope);
+      if (!current()) return;
+      receipt = data;
       await tick();
-      if (print) window.print();
+      if (print && current()) window.print();
     } catch {
-      error = 'La venta está registrada. Vuelve a consultar el comprobante.';
+      if (current()) error = 'La venta está registrada. Vuelve a consultar el comprobante.';
     }
   }
   $effect(() => {
     if (saleId) void readReceipt(saleId);
+    return () => { generation++; };
   });
 
   async function reset() {
@@ -197,7 +203,7 @@
     <h2>Comprobante interno</h2>
     <strong>{locationName}</strong>
     <p>Venta {saleId}</p>
-    {#if receipt}
+    {#if receipt?.saleId === saleId}
       <p>{new Date(receipt.createdAt).toLocaleString('es-BO', { timeZone: 'America/La_Paz' })}</p>
       {#each receipt.lines as line}
         <div class="row rule">

@@ -47,15 +47,44 @@ test('venta', async ({ api, page }) => {
   await expect(confirmed).not.toBeChecked();
   await confirmed.check();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  const original = page.waitForRequest('**/api/v1/sales');
   await page.route('**/api/v1/sales', async route => {
     expect((await route.fetch()).status()).toBe(201);
     await route.abort();
   }, { times: 1 });
   await page.getByRole('button', { name: 'Confirmar venta' }).click();
+  const first = (await original).postDataJSON();
+  const again = page.getByRole('button', { name: 'Reintentar' });
+  await expect(again).toBeVisible();
+  await page.context().clearCookies();
+  const expired = page.waitForResponse('**/api/v1/sales');
+  await again.click();
+  expect((await expired).status()).toBe(401);
+  await expect(again).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Confirmar venta' })).toBeDisabled();
+  const popup = page.waitForEvent('popup');
+  await page.getByRole('link', { name: 'Recuperar sesión' }).click();
+  const login = await popup;
+  await login.getByLabel('Correo electrónico').fill(owner.email);
+  await login.getByLabel('Contraseña').fill('Clave de prueba 123');
+  await login.getByRole('button', { name: 'Entrar', exact: true }).click();
+  await expect(login.getByText(owner.email)).toBeVisible();
+  await login.close();
+  headers['X-CSRF-Token'] = (await request.get(root + 'me')).headers()['x-csrf-token'];
+
+  // Otro rechazo, esta vez por un token CSRF desactualizado.
+  await page.route('**/api/v1/sales', route => route.continue({
+    headers: { ...route.request().headers(), 'x-csrf-token': 'anterior' }
+  }), { times: 1 });
+  const forbidden = page.waitForResponse('**/api/v1/sales');
+  await again.click();
+  expect((await forbidden).status()).toBe(403);
+  await expect(again).toBeVisible();
   const retry = page.waitForResponse('**/api/v1/sales');
   await page.getByRole('button', { name: 'Reintentar' }).click();
   const response = await retry;
   const command = response.request().postDataJSON();
+  expect(command).toEqual(first);
   const { saleId, total, due } = await response.json();
   expect(due).toBe(0);
   const expected = async () => (await (await request.get(root + 'shifts/active/' + command.deviceId, { headers })).json()).shift.expected;
@@ -80,6 +109,18 @@ test('venta', async ({ api, page }) => {
   await expect(page.getByText('Arqueo')).toBeHidden();
   await page.emulateMedia({ media: 'screen' });
 
+  // Retrasar una reimpresión hasta que el siguiente comprobante ya esté visible.
+  await page.evaluate(() => { window.print = () => { document.body.dataset.stalePrint = 'yes'; }; });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**' + receipt, async route => {
+    const response = await route.fetch();
+    await gate;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  const delayed = page.waitForRequest('**' + receipt);
+  await page.getByRole('button', { name: 'Reimprimir' }).click();
+  await delayed;
   await page.getByRole('button', { name: 'Nueva venta' }).click();
   await search.fill('CAF');
   await search.press('Enter');
@@ -95,6 +136,16 @@ test('venta', async ({ api, page }) => {
   expect(await (await request.get(root + 'sales/' + second.saleId, { headers })).json()).toMatchObject({
     customerId, payments: [{ method: 'card', verified: true }, { method: 'transfer', verified: false }]
   });
+
+  const printed = page.getByRole('article');
+  await expect(printed).toContainText('Café molido · CAF');
+  const lateResponse = page.waitForResponse('**' + receipt);
+  release();
+  await (await lateResponse).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await printed.innerText()).toContain('Café molido · CAF');
+  expect(await printed.innerText()).toContain(second.saleId);
+  expect(await page.evaluate(() => document.body.dataset.stalePrint)).toBeUndefined();
 
   const line = { variantId, qty: '1', price: 201 };
   const payment = { method: 'qr', amount: 201, verified: false };

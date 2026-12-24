@@ -5,10 +5,15 @@
   import { options, selection } from '#lib/scope.ts';
 
   type Register = { shift: { shiftId: string; opening: number; expected: number } | null; canExpense: boolean };
-  type Request = { path: '/sales' | '/shifts' | '/expenses' | '/shifts/close'; data: object };
+  type Request = {
+    path: '/sales' | '/shifts' | '/expenses' | '/shifts/close';
+    data: object;
+    retry?: 'unknown' | 'session';
+  };
   let locationName = $state('');
   let scope = $state<ReturnType<typeof options>>(options('', ''));
   let deviceId = '';
+  let accountId = '';
   let register = $state<Register>();
   let pending = $state<Request>();
   let busy = $state(false);
@@ -39,6 +44,7 @@
     error = '';
     try {
       const { userId } = await http<User>('/me');
+      accountId = userId;
       const { business, branch } = await selection(userId);
       if (!branch) {
         error = 'Selecciona una sucursal para abrir la caja.';
@@ -87,6 +93,11 @@
     error = message = '';
     const { path, data } = pending;
     try {
+      if (pending.retry === 'session') {
+        // A sign-in in another tab rotates the CSRF token. Resume only on the original account.
+        const user = await http<User>('/me');
+        if (user.userId !== accountId) throw new HttpError(403, 'wrong_account');
+      }
       const result = await http<{ expected: number; difference: number; saleId: string; total: number }>(path, data, scope);
       pending = undefined;
       if (path === '/sales') {
@@ -99,13 +110,17 @@
         opening = amount = reason = counted = explanation = '';
       }
     } catch (e) {
-      if (e instanceof HttpError && [400, 401, 403, 404, 409, 422].includes(e.status)) {
+      if (pending?.retry && e instanceof HttpError && [401, 403].includes(e.status)) {
+        pending.retry = 'session';
+        error = 'Operación sin confirmar. Recupera el acceso con la misma cuenta en otra pestaña y reintenta aquí.';
+      } else if (e instanceof HttpError && [400, 401, 403, 404, 409, 422].includes(e.status)) {
         pending = undefined;
         error = e.code === 'catalog_changed' ? 'Cambió el catálogo. Quita el producto y vuelve a buscarlo.'
           : path === '/sales' && e.status === 422 ? 'Revisa las cantidades, el total y los pagos.'
           : e.status === 422 ? 'Revisa el importe y el motivo. Explica cualquier diferencia.'
           : 'La operación fue rechazada. Verifica el turno y tus permisos.';
       } else {
+        if (pending) pending.retry ??= 'unknown';
         error = 'Sin confirmación. Reintenta la misma operación para verificar el resultado.';
       }
     }
@@ -129,6 +144,9 @@
   <p role="status">{message}</p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if pending && !busy}
+    {#if pending.retry === 'session'}
+      <a class="button secondary" href="/cuenta" target="_blank" rel="noopener">Recuperar sesión</a>
+    {/if}
     <button disabled={!online} onclick={send}>Reintentar</button>
   {/if}
   {#if register}
