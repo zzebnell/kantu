@@ -10,7 +10,7 @@ services:
     volumes:
       - postgres-test-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U kantu_test -d kantu_test"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U kantu_test -d kantu_test"]
       interval: 2s
       timeout: 3s
       retries: 15

@@ -22,7 +22,7 @@ paths:
                     type: string
                     const: ready
         '503':
-          description: PostgreSQL no respondió correctamente a la consulta de salud.
+          description: La comprobación de PostgreSQL falló o superó su plazo de tres segundos.
           content:
             application/json:
               schema:

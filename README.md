@@ -24,7 +24,7 @@ La base usa el volumen `postgres-test-data` de Compose. El servicio escucha en `
 curl -i http://127.0.0.1:3000/api/v1/health
 ```
 
-La ruta devuelve `200` y `{"database":"ready"}` cuando `SELECT 1` se completa. Si falla la consulta o la conexión, devuelve `503` y `{"database":"unavailable"}`. El [contrato OpenAPI](docs/api.yaml) documenta ambas respuestas.
+La ruta devuelve `200` y `{"database":"ready"}` cuando `SELECT 1` se completa. Devuelve `503` y `{"database":"unavailable"}` si la comprobación falla o supera el plazo de tres segundos, que incluye la obtención de la conexión. El [contrato OpenAPI](docs/api.yaml) documenta ambas respuestas.
 
 ## Migraciones
 
