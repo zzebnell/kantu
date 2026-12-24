@@ -64,15 +64,17 @@
   });
 
   async function createBusiness() {
-    const scope = await http<Scope>('/businesses', { name, branchName });
-    businesses.push({ ...scope, name: name.trim() });
+    const submitted = { name: name.trim(), branchName: branchName.trim() };
+    const scope = await http<Scope>('/businesses', submitted);
+    businesses.push({ ...scope, name: submitted.name });
     name = branchName = '';
     await selectBusiness(scope.businessId);
   }
 
   async function createBranch() {
-    const created = await http<{ branchId: string }>('/branches', { name: newBranch }, options(businessId, branchId));
-    branches.push({ ...created, name: newBranch.trim() });
+    const submitted = { name: newBranch.trim() };
+    const created = await http<{ branchId: string }>('/branches', submitted, options(businessId, branchId));
+    branches.push({ ...created, ...submitted });
     selectBranch(created.branchId);
     newBranch = '';
   }
@@ -103,7 +105,7 @@
               </select>
             </label>
             <form onsubmit={e => { e.preventDefault(); void run(createBranch); }}>
-              <label>Nueva sucursal<input required maxlength="120" bind:value={newBranch} /></label>
+              <label>Nueva sucursal<input disabled={busy} required maxlength="120" bind:value={newBranch} /></label>
               <button disabled={busy}>Crear sucursal</button>
             </form>
           {/if}
@@ -111,8 +113,8 @@
       {/if}
       <form onsubmit={e => { e.preventDefault(); void run(createBusiness); }}>
         <h2>Nuevo negocio</h2>
-        <label>Nombre del negocio<input required maxlength="120" bind:value={name} /></label>
-        <label>Primera sucursal<input required maxlength="120" bind:value={branchName} /></label>
+        <label>Nombre del negocio<input disabled={busy} required maxlength="120" bind:value={name} /></label>
+        <label>Primera sucursal<input disabled={busy} required maxlength="120" bind:value={branchName} /></label>
         <button disabled={busy}>Crear negocio</button>
       </form>
     {:else if busy}<p role="status">Cargando negocios…</p>{/if}

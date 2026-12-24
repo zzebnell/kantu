@@ -13,11 +13,30 @@ test('negocios', async ({ api, page }) => {
   expect((await page.request.post(path, { data })).status()).toBe(403);
   expect((await page.request.post(path, { headers: b.headers, data: { ...data, branchName: ' ' } })).status()).toBe(422);
   expect(await (await page.request.get(path)).json()).toEqual({ items: [] });
+  async function submitDelayed(endpoint: string, button: string, fields: string[]) {
+    const pending = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    await page.route(endpoint, async route => {
+      const response = await route.fetch();
+      pending.resolve();
+      await release.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await page.getByRole('button', { name: button }).click();
+    await pending.promise;
+    try {
+      for (const label of fields) await expect(page.getByLabel(label)).toBeDisabled();
+    } finally {
+      release.resolve();
+    }
+  }
+
   await page.goto('/cuenta');
   await page.getByRole('link', { name: 'Mis negocios' }).click();
   await page.getByLabel('Nombre del negocio').fill('Altura');
   await page.getByLabel('Primera sucursal').fill('Sur');
-  await page.getByRole('button', { name: 'Crear negocio' }).click();
+  await submitDelayed(path, 'Crear negocio', ['Nombre del negocio', 'Primera sucursal']);
+  await expect(page.getByLabel('Negocio activo').locator('option:checked')).toHaveText('Altura');
   await expect(page.getByLabel('Sucursal activa')).toHaveValue(/.+/);
   const [branchB] = (await (await page.request.get(path)).json()).items;
   const branches = '/api/v1/branches';
@@ -33,7 +52,7 @@ test('negocios', async ({ api, page }) => {
   expect((await page.request.get(branches, { headers: mixed })).status()).toBe(403);
   expect((await page.request.post(branches, { headers: { ...b.headers, ...scope(branchA) }, data: { name: 'Otra' } })).status()).toBe(403);
   await page.getByLabel('Nueva sucursal').fill('Norte');
-  await page.getByRole('button', { name: 'Crear sucursal' }).click();
+  await submitDelayed(branches, 'Crear sucursal', ['Nueva sucursal']);
   await expect(page.getByLabel('Sucursal activa').locator('option:checked')).toHaveText('Norte');
   await page.getByLabel('Sucursal activa').selectOption({ label: 'Sur' });
   await expect(page.getByLabel('Sucursal activa')).toHaveValue(branchB.branchId);
