@@ -33,8 +33,15 @@ DECLARE
     operation uuid;
     event_kind text := TG_TABLE_NAME;
 BEGIN
-    IF TG_TABLE_NAME IN ('stock_balances','operation_receipts','shifts') THEN
+    IF TG_TABLE_NAME IN ('stock_balances','operation_receipts','shifts','cash_entries') THEN
         branch := NEW.branch_id;
+    END IF;
+    -- Accepting an invitation (or changing one's own role) may leave
+    -- the writer without a selected branch. Use their new assignment.
+    IF TG_TABLE_NAME='memberships' THEN
+        IF NEW.user_id=current_account() THEN
+            PERFORM set_config('kantu.branch_id',NEW.branch_id::text,true);
+        END IF;
     END IF;
     IF TG_TABLE_NAME='operation_receipts' THEN
         operation := NEW.operation_id;
@@ -49,7 +56,7 @@ END $$;
 DO $$
 DECLARE target text;
 BEGIN
-    FOREACH target IN ARRAY ARRAY['products','variants','contacts','stock_balances','shifts','operation_receipts'] LOOP
+    FOREACH target IN ARRAY ARRAY['products','variants','contacts','stock_balances','shifts','operation_receipts','cash_entries','memberships'] LOOP
         EXECUTE format('CREATE CONSTRAINT TRIGGER publish AFTER INSERT OR UPDATE ON %I
             DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION publish_change()',target);
     END LOOP;
@@ -82,4 +89,11 @@ CREATE POLICY owner_reviews ON sync_reviews FOR SELECT USING (
 -- Check replay only while the account still has branch access.
 CREATE POLICY own_review ON sync_reviews FOR SELECT USING (
     business_id=current_business() AND branch_id=current_branch() AND user_id=current_account() AND catalog_access(false)
+);
+
+-- A revoked submitter can only test an exact replay of their own command.
+-- No branch data or other commands are made visible.
+CREATE POLICY match_review ON sync_reviews FOR SELECT USING (
+    business_id=current_business() AND branch_id=current_branch() AND user_id=current_account()
+    AND command=nullif(current_setting('kantu.review_match',true),'')::jsonb
 );

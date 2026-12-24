@@ -99,13 +99,14 @@ impl Entry {
             .bind(id("x-branch-id")?.to_string())
             .execute(&mut *tx)
             .await?;
-        sqlx::query(
+        let command = json!(self).to_string();
+        let inserted = sqlx::query(
             "INSERT INTO sync_reviews(device_id,operation_id,command,reason)
             VALUES ($1,$2,$3::text::jsonb,$4) ON CONFLICT DO NOTHING",
         )
         .bind(self.device_id)
         .bind(self.operation_id)
-        .bind(json!(self).to_string())
+        .bind(&command)
         .bind(reason)
         .execute(&mut *tx)
         .await
@@ -118,6 +119,25 @@ impl Entry {
                 e.into()
             }
         })?;
+        if inserted.rows_affected() == 0 {
+            // The unique insert waits for any concurrent writer. Reviews are
+            // immutable, so a fresh READ COMMITTED statement sees the winner.
+            sqlx::query("SELECT set_config('kantu.review_match',$1,true)")
+                .bind(&command)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "SELECT 1 FROM sync_reviews WHERE business_id=current_business()
+                AND branch_id=current_branch() AND user_id=current_account()
+                AND device_id=$1 AND operation_id=$2 AND command=$3::text::jsonb",
+            )
+            .bind(self.device_id)
+            .bind(self.operation_id)
+            .bind(&command)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(Error(StatusCode::CONFLICT, "operation_conflict"))?;
+        }
         tx.commit().await?;
         Ok(())
     }

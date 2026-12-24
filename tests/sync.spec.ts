@@ -13,7 +13,7 @@ test('sync', async ({ page, context, api }) => {
   const { variantIds: [variantId] } = await (await api.post('products', { headers, data: {
     name: 'Pan', category: 'Pan', variants: [{ sku: 'PAN', barcode: '123', price: 200, cost: 50, channels: ['pos'] }]
   } })).json();
-  await api.post('invites', { headers, data: { email: worker.email, role: 'cashier', branchIds: [branchId] } });
+  await api.post('invites', { headers, data: { email: worker.email, role: 'admin', branchIds: [branchId] } });
   const token = await mailToken(api, worker.email, 'Invitación a Kantu');
   expect((await page.request.post('/api/v1/invites/accept', { headers: worker.headers, data: { token } })).status()).toBe(204);
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
@@ -22,6 +22,31 @@ test('sync', async ({ page, context, api }) => {
   await click('Abrir turno');
   await click('Preparar sin conexión');
   await expect(page.getByText('Caja preparada')).toBeVisible();
+  const snapshot = () => page.evaluate(async () => {
+    const { userId, businessId, branchId, deviceId } = JSON.parse(localStorage['kantu.prepared']);
+    const request = indexedDB.open(['kantu.device', userId, businessId, branchId, deviceId].join(':'));
+    await new Promise(resolve => request.onsuccess = resolve);
+    const tx = request.result.transaction('snapshot');
+    const saved = tx.objectStore('snapshot').get('current');
+    await new Promise(resolve => tx.oncomplete = resolve);
+    request.result.close();
+    return saved.result;
+  });
+  const initial = await snapshot();
+  expect(initial.permissions.canExpense).toBe(true);
+  expect((await page.request.post('/api/v1/expenses', { headers: employee, data: {
+    operationId: crypto.randomUUID(), deviceId: initial.deviceId, shiftId: initial.shift.shiftId,
+    payload: { amount: 100, reason: 'Taxi' }
+  } })).status()).toBe(201);
+  await page.reload();
+  await expect.poll(async () => (await snapshot()).shift.expected).toBe(900);
+  expect((await api.patch('members/' + worker.userId, {
+    headers, data: { role: 'cashier', branchIds: [branchId] }
+  })).status()).toBe(204);
+  await page.reload();
+  await expect.poll(async () => (await snapshot()).permissions).toEqual({ canCredit: false, canExpense: false });
+  await expect(page.getByText(/Efectivo esperado Bs 9,00/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Registrar egreso' })).toHaveCount(0);
   const sell = async () => {
     await context.setOffline(true);
     await page.reload();
@@ -33,7 +58,7 @@ test('sync', async ({ page, context, api }) => {
     await expect(page.locator('.receipt')).toBeVisible();
   };
   await sell();
-  await page.getByLabel('Efectivo contado').fill('12');
+  await page.getByLabel('Efectivo contado').fill('11');
   await click('Cerrar turno');
   await expect(page.getByRole('status')).toContainText('provisional');
   await page.getByLabel('Fondo inicial').fill('3');
@@ -103,6 +128,14 @@ test('sync', async ({ page, context, api }) => {
   await context.setOffline(false);
   await expect(page.getByText(/revisión del propietario/i)).toBeVisible();
   const { items } = await (await api.get('sync/reviews', { headers })).json();
-  const revokedState = items.find((item: {reason:string}) => item.reason === 'forbidden')?.state;
+  const { state: revokedState, command: revoked } = items.find((item: {reason:string}) => item.reason === 'forbidden');
+  expect(await (await send([revoked])).json()).toMatchObject({ results: [{ state: 'review' }] });
+  expect((await send([{ ...revoked, payload: { ...revoked.payload, payments: [] } }])).status()).toBe(409);
+  const race = { ...revoked, operationId: crypto.randomUUID() };
+  const concurrent = await Promise.all([send([race]), send([{ ...race, payload: { ...race.payload, payments: [] } }])]);
+  expect(concurrent.map(response => response.status()).sort()).toEqual([200, 409]);
+  const reviews = await (await api.get('sync/reviews', { headers })).json();
+  expect(reviews.items.filter((item: {command: Command}) => item.command.operationId === revoked.operationId))
+    .toMatchObject([{ command: revoked }]);
   expect([sales,movements,altered.status(),revokedState,missing]).toEqual([1,1,409,'review',0]);
 });
