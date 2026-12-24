@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Brand from '#lib/Brand.svelte';
   import { onMount } from 'svelte';
   import { http, HttpError, type User } from '#lib/http.ts';
 
@@ -75,21 +76,14 @@
 <svelte:head><title>{steps[step][0]} · Kantu</title></svelte:head>
 <main>
   <section>
-    <header>
-      <svg aria-hidden="true" viewBox="-32 -32 64 64" width="48">
-        {#each [0,60,120,180,240,300] as angle}
-          <path transform={'rotate(' + angle + ')'} fill="#ce2147" d="M0 -7 L-9 -17 Q-10 -25 0 -31 Q10 -25 9 -17Z"/>
-        {/each}
-        <circle r="5" fill="#e79908"/>
-      </svg>
-      Kantu
-    </header>
-    <form onsubmit={submit}>
+    <header><Brand /></header>
+    <form class="panel" onsubmit={submit}>
       <h1>{steps[step][0]}</h1>
       {#if notice}<p role="status">{notice}</p>{/if}
       {#if step === 'logout'}
         <p>{email}</p>
-        <a href="/negocios">Mis negocios</a>
+        <a class="button" href="/">Abrir panel</a>
+        <a class="button secondary" href="/negocios">Mis negocios</a>
       {:else if step === 'verify' || step === 'reset'}
         <label>Código<input bind:value={token} required autocomplete="one-time-code" autocapitalize="none" /></label>
       {:else}
@@ -101,46 +95,22 @@
         {#if step !== 'login'}<small>Usa al menos 12 caracteres.</small>{/if}
       {/if}
       {#if error}<p role="alert">{error}</p>{/if}
-      <button disabled={busy}>{steps[step][1]}</button>
+      <button class={{ logout: step === 'logout' }} disabled={busy}>{steps[step][1]}</button>
       {#if step === 'login'}
-        <button type="button" disabled={busy} onclick={() => go('recover')}>Olvidé mi contraseña</button>
-        <button type="button" disabled={busy} onclick={() => go('register')}>Crear cuenta</button>
+        <button class="secondary" type="button" disabled={busy} onclick={() => go('recover')}>Olvidé mi contraseña</button>
+        <button class="secondary" type="button" disabled={busy} onclick={() => go('register')}>Crear cuenta</button>
       {:else if step !== 'logout'}
-        <button type="button" disabled={busy} onclick={() => go('login')}>Volver al inicio de sesión</button>
+        <button class="secondary" type="button" disabled={busy} onclick={() => go('login')}>Volver al inicio de sesión</button>
       {/if}
     </form>
   </section>
 </main>
 
 <style>
-  :global(body) { margin: 0; }
-  main {
-    --paper: #fffdf6; --ink: #07574b; --edge: #72958a; --danger: #b4183c;
-    display: grid; place-items: center; min-height: 100svh; color: var(--ink);
-    font: 1rem/1.45 system-ui, sans-serif;
-    background: radial-gradient(ellipse at top left, #e7990824, transparent 60%),
-      radial-gradient(ellipse at bottom right, #07806930, transparent 55%), #fff7df;
-  }
-  section { width: min(26rem, 92vw); margin: 2rem 0; }
-  header, h1 { font-family: 'URW Bookman', Georgia, serif; letter-spacing: -.04em; }
-  header { display: flex; align-items: center; justify-content: center; gap: .5rem; font-weight: bold; font-size: 2.6rem; margin-bottom: 1.35rem; }
-  form { display: grid; gap: 1rem; padding: clamp(1.25rem, 5vw, 2.4rem); background: var(--paper);
-    box-shadow: 0 16px 60px #07574b16, 0 0 0 6px #ffffff45; border-radius: 1.6rem; }
-  h1 { font-size: 1.9rem; margin: 0 0 .25rem; line-height: 1.15; }
-  a { color:inherit; font-weight:600; }
-  label { font-size: .92rem; font-weight: 600; }
-  input, button { color: inherit; font: inherit; border-radius: .8rem; min-height: 46px; }
-  input { display:block; width:100%; box-sizing:border-box; padding: .6rem; margin-top: .4rem;
-    background: transparent; border: 1px solid var(--edge); font-size: 1rem; font-weight: normal; }
-  button { cursor: pointer; border: none; background:#07574b; color: #fff7df; font-weight: 650; }
-  button[type=button] { background: transparent; color: inherit; }
-  button + button:last-child { border: 1px solid var(--edge); }
-  button:hover { background: #078069; color: white; }
-  button:disabled { opacity:.7; cursor:wait; }
-  :focus-visible { outline: 3px solid #e79908; outline-offset: 3px; }
-  p { margin:0; overflow-wrap:anywhere; }
-  [role=alert] { color:var(--danger); }
-  @media (prefers-color-scheme: dark) {
-    main { --paper:#112f2b; --ink:#fff7df; --danger:#ff9dae; background:#091f1b; color-scheme:dark; }
-  }
+  main { display: grid; place-items: center; min-height: 100svh; margin-block: 0; padding: 4.5rem 0; }
+  section { width: min(100%, 26rem); min-width: 0; }
+  header { text-align: center; margin-bottom: 1.4rem; }
+  h1 { font-size: 1.85rem; }
+  button.logout, button.secondary:not(:last-child) { color: var(--ink); background: transparent; }
+  button.logout:hover, button.secondary:not(:last-child):hover { text-decoration: underline; }
 </style>

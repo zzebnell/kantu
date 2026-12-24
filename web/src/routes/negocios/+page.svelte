@@ -76,68 +76,44 @@
 </script>
 
 <svelte:head><title>Mis negocios · Kantu</title></svelte:head>
-<main>
+<main class="settings">
   <article aria-busy={busy}>
-    <header><strong>Kantu</strong><a href="/equipo">Equipo</a><a href="/cuenta">Mi cuenta</a></header>
     <h1>Mis negocios</h1>
     {#if error}<p role="alert">{error}</p>{/if}
     {#if user}
-      {#if businesses.length}
-        <section>
-          <label>Negocio activo
-            <select value={businessId} disabled={busy} onchange={e => {
-              const id = e.currentTarget.value;
-              e.currentTarget.value = businessId;
-              void run(() => selectBusiness(id));
-            }}>
-              {#each businesses as item}<option value={item.businessId}>{item.name}</option>{/each}
-            </select>
-          </label>
-          {#if branches.length}
-            <label>Sucursal activa
-              <select value={branchId} disabled={busy} onchange={e => selectBranch(e.currentTarget.value)}>
-                {#each branches as item}<option value={item.branchId}>{item.name}</option>{/each}
+      <div class="columns">
+        {#if businesses.length}
+          <section class="panel fields">
+            <h2>Negocio y sucursal</h2>
+            <label>Negocio activo
+              <select value={businessId} disabled={busy} onchange={e => {
+                const id = e.currentTarget.value;
+                e.currentTarget.value = businessId;
+                void run(() => selectBusiness(id));
+              }}>
+                {#each businesses as item}<option value={item.businessId}>{item.name}</option>{/each}
               </select>
             </label>
-            <form onsubmit={e => { e.preventDefault(); void run(createBranch); }}>
-              <label>Nueva sucursal<input disabled={busy} required maxlength="120" bind:value={newBranch} /></label>
-              <button disabled={busy}>Crear sucursal</button>
-            </form>
-          {/if}
-        </section>
-      {/if}
-      <form onsubmit={e => { e.preventDefault(); void run(createBusiness); }}>
-        <h2>Nuevo negocio</h2>
-        <label>Nombre del negocio<input disabled={busy} required maxlength="120" bind:value={name} /></label>
-        <label>Primera sucursal<input disabled={busy} required maxlength="120" bind:value={branchName} /></label>
-        <button disabled={busy}>Crear negocio</button>
-      </form>
+            {#if branches.length}
+              <label>Sucursal activa
+                <select value={branchId} disabled={busy} onchange={e => selectBranch(e.currentTarget.value)}>
+                  {#each branches as item}<option value={item.branchId}>{item.name}</option>{/each}
+                </select>
+              </label>
+              <form onsubmit={e => { e.preventDefault(); void run(createBranch); }}>
+                <label>Nueva sucursal<input disabled={busy} required maxlength="120" bind:value={newBranch} /></label>
+                <button disabled={busy}>Crear sucursal</button>
+              </form>
+            {/if}
+          </section>
+        {/if}
+        <form class="panel" onsubmit={e => { e.preventDefault(); void run(createBusiness); }}>
+          <h2>Nuevo negocio</h2>
+          <label>Nombre del negocio<input disabled={busy} required maxlength="120" bind:value={name} /></label>
+          <label>Primera sucursal<input disabled={busy} required maxlength="120" bind:value={branchName} /></label>
+          <button disabled={busy}>Crear negocio</button>
+        </form>
+      </div>
     {:else if busy}<p role="status">Cargando negocios…</p>{/if}
   </article>
 </main>
-
-<style>
-  :global(body) { margin:0 }
-  main { --ink:#07574b; --paper:#fffdf6; color:var(--ink); background:#fff7df;
-    font:1rem/1.5 system-ui,sans-serif; min-height:100svh; display:flow-root }
-  article { width:min(92vw,32rem); margin:2rem auto; }
-  header { display:flex; align-items:center; justify-content:space-between; }
-  strong,h1,h2 { font-family:'URW Bookman',Georgia,serif; letter-spacing:-.03em; }
-  strong { font-size:1.6rem; }
-  a { color:inherit; }
-  h2 { margin:0; }
-  section,form { display:grid; gap:1rem; }
-  article > form,section { border-radius:1.5rem; padding:1.5rem; background:var(--paper);
-    margin-bottom:1.5rem; box-shadow:0 12px 45px #07574b12; }
-  label { display:grid; gap:.4rem; font-weight:600; min-width:0; }
-  input,select,button { min-height:46px; width:100%; box-sizing:border-box; font:inherit;
-    padding:.6rem; border-radius:.8rem; background:var(--paper); color:inherit; border:1px solid #72958a; }
-  button { background:#07574b; color:#fff7df; cursor:pointer; font-weight:650; }
-  button:hover { background:#078069; }
-  :disabled { opacity:.7; cursor:wait; }
-  :focus-visible { outline:3px solid #e79908; outline-offset:3px; }
-  [role=alert] { border-left:4px solid #ce2147; padding:.6rem; }
-  @media (prefers-color-scheme:dark) {
-    main { --paper:#112f2b; --ink:#fff7df; background:#091f1b; color-scheme:dark; }
-  }
-</style>

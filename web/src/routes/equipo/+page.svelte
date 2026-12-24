@@ -90,9 +90,8 @@
 </script>
 
 <svelte:head><title>Equipo · Kantu</title></svelte:head>
-<main>
+<main class="settings">
   <article aria-busy={busy}>
-    <header><strong>Kantu</strong><a href="/negocios">Mis negocios</a><a href="/cuenta">Mi cuenta</a></header>
     <h1>Equipo</h1>
     {#if error}<p role="alert">{error}</p>{/if}
     {#if message}<p role="status">{message}</p>{/if}
@@ -100,75 +99,54 @@
       {#if active?.branch}
         <p>{active.business.name} · {active.branch.name}</p>
       {/if}
-      {#if members.length}
-        <form onsubmit={e => { e.preventDefault(); void run(save); }}>
-          <h2>Accesos</h2>
-          <label>Integrante
-            <select disabled={busy} value={memberId} onchange={e => choose(e.currentTarget.value)}>
-              <option value="">Nueva invitación</option>
-              {#each members as m}<option value={m.userId}>{m.email}</option>{/each}
-            </select>
-          </label>
-          {#if !memberId}
-            <label>Correo de la persona invitada<input type="email" required disabled={busy} bind:value={email} /></label>
-          {/if}
-          <label>Rol
-            <select disabled={busy} bind:value={role}>
-              <option value="cashier">Cajero</option>
-              <option value="admin">Administrador</option>
-              <option value="owner">Propietario</option>
-            </select>
-          </label>
-          {#if role === 'owner'}
-            <p>El propietario gestiona el equipo y tiene acceso a todas las sucursales.</p>
-          {:else}
-            <fieldset disabled={busy}>
-              <legend>Sucursales permitidas</legend>
-              {#if memberId}<small>Desmarca todas para quitar el acceso al negocio.</small>{/if}
-              {#each active?.branches ?? [] as branch}
-                <label><input type="checkbox" value={branch.branchId} bind:group={ids} />{branch.name}</label>
-              {/each}
-            </fieldset>
-          {/if}
-          <button disabled={busy}>{memberId ? 'Guardar permisos' : 'Enviar invitación'}</button>
+      <div class="columns">
+        {#if members.length}
+          <form class="panel" onsubmit={e => { e.preventDefault(); void run(save); }}>
+            <h2>Accesos</h2>
+            <label>Integrante
+              <select disabled={busy} value={memberId} onchange={e => choose(e.currentTarget.value)}>
+                <option value="">Nueva invitación</option>
+                {#each members as m}<option value={m.userId}>{m.email}</option>{/each}
+              </select>
+            </label>
+            {#if !memberId}
+              <label>Correo de la persona invitada<input type="email" required disabled={busy} bind:value={email} /></label>
+            {/if}
+            <label>Rol
+              <select disabled={busy} bind:value={role}>
+                <option value="cashier">Cajero</option>
+                <option value="admin">Administrador</option>
+                <option value="owner">Propietario</option>
+              </select>
+            </label>
+            {#if role === 'owner'}
+              <p>El propietario gestiona el equipo y tiene acceso a todas las sucursales.</p>
+            {:else}
+              <fieldset disabled={busy}>
+                <legend>Sucursales permitidas</legend>
+                {#if memberId}<small>Desmarca todas para quitar el acceso al negocio.</small>{/if}
+                {#each active?.branches ?? [] as branch}
+                  <label><input type="checkbox" value={branch.branchId} bind:group={ids} />{branch.name}</label>
+                {/each}
+              </fieldset>
+            {/if}
+            <button disabled={busy}>{memberId ? 'Guardar permisos' : 'Enviar invitación'}</button>
+          </form>
+        {:else if active?.branch && !busy}
+          <p>Solo los propietarios pueden gestionar los accesos.</p>
+        {/if}
+        <form class="panel" onsubmit={e => { e.preventDefault(); void run(accept); }}>
+          <h2>Unirme a un negocio</h2>
+          <label>Código recibido en {user.email}<input required disabled={busy} bind:value={token} /></label>
+          <button disabled={busy}>Aceptar invitación</button>
         </form>
-      {:else if active?.branch && !busy}
-        <p>Solo los propietarios pueden gestionar los accesos.</p>
-      {/if}
-      <form onsubmit={e => { e.preventDefault(); void run(accept); }}>
-        <h2>Unirme a un negocio</h2>
-        <label>Código recibido en {user.email}<input required disabled={busy} bind:value={token} /></label>
-        <button disabled={busy}>Aceptar invitación</button>
-      </form>
+      </div>
     {:else if busy}<p role="status">Cargando equipo…</p>{/if}
   </article>
 </main>
+
 <style>
-  fieldset { min-width:0; border:1px solid #72958a; border-radius:.8rem }
-  fieldset label { display:flex; align-items:center; min-height:44px }
-  input[type=checkbox] { width:1.3rem; min-height:1.3rem; accent-color:#07574b }
-  article { overflow-wrap:anywhere }
-  :global(body) { margin:0 }
-  main { --ink:#07574b; --paper:#fffdf6; color:var(--ink); background:#fff7df;
-    font:1rem/1.5 system-ui,sans-serif; min-height:100svh; display:flow-root }
-  article { width:min(92vw,32rem); margin:2rem auto; }
-  header { display:flex; align-items:center; justify-content:space-between; }
-  strong,h1,h2 { font-family:'URW Bookman',Georgia,serif; letter-spacing:-.03em; }
-  strong { font-size:1.6rem; }
-  a { color:inherit; }
-  h2 { margin:0; }
-  form { display:grid; gap:1rem; }
-  article > form { border-radius:1.5rem; padding:1.5rem; background:var(--paper);
-    margin-bottom:1.5rem; box-shadow:0 12px 45px #07574b12; }
-  label { display:grid; gap:.4rem; font-weight:600; min-width:0; }
-  input,select,button { min-height:46px; width:100%; box-sizing:border-box; font:inherit;
-    padding:.6rem; border-radius:.8rem; background:var(--paper); color:inherit; border:1px solid #72958a; }
-  button { background:#07574b; color:#fff7df; cursor:pointer; font-weight:650; }
-  button:hover { background:#078069; }
-  :disabled { opacity:.7; cursor:wait; }
-  :focus-visible { outline:3px solid #e79908; outline-offset:3px; }
-  [role=alert] { border-left:4px solid #ce2147; padding:.6rem; }
-  @media (prefers-color-scheme:dark) {
-    main { --paper:#112f2b; --ink:#fff7df; background:#091f1b; color-scheme:dark; }
-  }
+  fieldset { min-width: 0; margin: 0; border: 1px solid var(--field); border-radius: .8rem; }
+  fieldset label { display: flex; align-items: center; min-height: 44px; }
+  input[type=checkbox] { width: 1.25rem; height: 1.25rem; min-height: 0; accent-color: var(--action); }
 </style>
