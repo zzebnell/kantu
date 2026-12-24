@@ -167,14 +167,18 @@ async fn recover(State(pool): State<PgPool>, body: Body<Email>) -> Result<Status
     let email = normalize(input(body)?.email)?;
     limit(&pool, "recover", &email).await?;
     tokio::spawn(async move {
-        if let Ok(Some(user)) =
-            sqlx::query_scalar("SELECT id FROM users WHERE email=$1 AND verified")
-                .bind(&email)
-                .fetch_optional(&pool)
-                .await
-            && issue(&pool, user, &email).await.is_err()
-        {
-            eprintln!("No se pudo enviar el correo de recuperación");
+        let lookup = sqlx::query_scalar("SELECT id FROM users WHERE email=$1 AND verified")
+            .bind(&email)
+            .fetch_optional(&pool)
+            .await;
+        match lookup {
+            Ok(Some(user)) => {
+                if issue(&pool, user, &email).await.is_err() {
+                    eprintln!("No se pudo enviar el correo de recuperación");
+                }
+            }
+            Ok(None) => {}
+            Err(_) => eprintln!("Error de base de datos al consultar la cuenta para recuperación"),
         }
     });
     Ok(StatusCode::NO_CONTENT)
