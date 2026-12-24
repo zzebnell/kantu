@@ -34,16 +34,64 @@ test('local', async ({ page, context }) => {
       permissions: { canExpense: true }, shift: { expected: 1000 }
     });
     expect((await snapshot(crypto.randomUUID())).status()).toBe(404);
+    if (name === 'Valle') {
+      const variants = Array.from({ length: 24 }, (_, i) => ({
+        ...variant, sku: 'V' + (10 + i), barcode: '78' + (10 + i)
+      }));
+      // Every name contains both exact queries, independent of UUID order.
+      expect((await api.post(root + 'products', { headers, data: {
+        name: 'Lote V10 V11 7810 7811', category: 'Lote', variants
+      } })).ok()).toBeTruthy();
+    }
     await page.getByRole('button', { name: 'Preparar sin conexión' }).click();
     await expect(page.getByText('Caja preparada', { exact: true })).toBeVisible();
     return { key, deviceId };
   }
   await prepare('Andes', '001');
   const { key, deviceId } = await prepare('Valle', '002');
+  const scan = page.getByLabel('Buscar o escanear');
+  await scan.fill('002');
+  await scan.press('Enter');
+  await page.getByLabel('Efectivo (Bs)').fill('2,34');
+  const confirm = page.getByRole('button', { name: 'Confirmar venta' });
+  await page.route('**/api/v1/sales', route => {
+    const data = route.request().postDataJSON();
+    data.payload.lines[0].qty = '0';
+    return route.continue({ postData: JSON.stringify(data) });
+  }, { times: 1 });
+  const rejected = page.waitForResponse('**/api/v1/sales');
+  await confirm.click();
+  expect((await rejected).status()).toBe(422);
+  await expect(confirm).toBeEnabled();
+  await expect(page.getByRole('alert')).toContainText('Revisa las cantidades');
+
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let fetched!: () => void;
+  const updating = new Promise<void>(resolve => { fetched = resolve; });
+  await page.route('**/api/v1/bootstrap', async route => {
+    const response = await route.fetch();
+    fetched();
+    await gate;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await confirm.click();
+  await updating;
+  try {
+    await expect(page.getByRole('button', { name: 'Nueva venta' })).toBeEnabled();
+    await page.getByLabel('Importe (Bs)').fill('1');
+    await page.getByLabel('Motivo del egreso').fill('Taxi');
+    await page.getByRole('button', { name: 'Registrar egreso' }).click();
+    await expect(page.getByText('Egreso registrado.')).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByRole('button', { name: 'Actualizar copia' })).toBeEnabled();
   await context.setOffline(true);
   await page.reload();
   await expect(page.getByText(/Sin conexión · 0 pendientes/)).toBeVisible();
   await expect(page.getByText('Turno abierto')).toBeVisible();
+  await expect(page.getByText(/Efectivo esperado Bs 11,34/)).toBeVisible();
   const search = page.getByLabel('Buscar producto o cliente');
   for (const query of ['SKU-Andes', 'Ana Andes']) {
     await search.fill(query);
@@ -54,6 +102,10 @@ test('local', async ({ page, context }) => {
   for (const query of ['002', 'SKU-Valle', 'Ana Valle']) {
     await search.fill(query);
     await expect(page.getByText(query === 'Ana Valle' ? 'Ana Valle' : /Pan Valle/)).toBeVisible();
+  }
+  for (const [term, sku] of [['V10', 'V10'], ['7811', 'V11']]) {
+    await search.fill(term);
+    await expect(page.locator('article p').first()).toContainText(sku);
   }
   const localB = await search.isVisible();
   expect(await page.evaluate(async () => {

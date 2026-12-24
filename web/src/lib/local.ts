@@ -58,14 +58,29 @@ export async function prepare(deviceId: string): Promise<void> {
   if (!branch) throw new Error('branch');
   const location = { businessId: business.businessId, branchId: branch.branchId, userId, deviceId, session };
   if (!current(location)) throw new Error('device');
-  const { headers } = options(location.businessId, location.branchId);
-  const { variants, ...snapshot } = await http<Snapshot>('/bootstrap', undefined, {
-    headers: { ...headers, 'X-Device-Id': deviceId }
-  });
   await Promise.race([
     navigator.serviceWorker.ready,
     new Promise((_, reject) => setTimeout(() => reject(new Error('shell')), 15000))
   ]);
+  await updateCopy({ ...location, locationName: business.name + ' · ' + branch.name });
+  localStorage.setItem(active, JSON.stringify(location));
+}
+
+type Prepared = Location & { session: string; locationName: string };
+
+// Serialize the network read as well as the write across all tabs. A slow
+// response cannot replace a newer snapshot for this device.
+export function updateCopy(saved: Prepared) {
+  return navigator.locks.request('kantu.copy:' + saved.deviceId, () => saveCopy(saved));
+}
+
+async function saveCopy({ userId, businessId, branchId, deviceId, session, locationName }: Prepared) {
+  const location = { userId, businessId, branchId, deviceId, session };
+  if (!current(location)) throw new Error('session');
+  const { headers } = options(location.businessId, location.branchId);
+  const { variants, ...snapshot } = await http<Snapshot>('/bootstrap', undefined, {
+    headers: { ...headers, 'X-Device-Id': deviceId }
+  });
   const db = await database(location);
   try {
     if (!current(location)) throw new Error('session');
@@ -73,11 +88,9 @@ export async function prepare(deviceId: string): Promise<void> {
     const store = tx.objectStore('variants');
     store.clear();
     for (const item of variants) store.put(item);
-    const locationName = business.name + ' · ' + branch.name;
     tx.objectStore('snapshot').put({ ...snapshot, ...location, locationName }, 'current');
     await complete(tx);
     if (!current(location)) throw new Error('session');
-    localStorage.setItem(active, JSON.stringify(location));
   } finally {
     db.close();
   }

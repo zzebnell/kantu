@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { http, HttpError, type User } from '#lib/http.ts';
   import { deviceKey, options, selection } from '#lib/scope.ts';
-  import { current, prepare, restore, type Local } from '#lib/local.ts';
+  import { current, prepare, restore, updateCopy, type Local } from '#lib/local.ts';
 
   type Register = { shift: { shiftId: string; opening: number; expected: number } | null; canExpense: boolean };
   type Request = {
@@ -34,20 +34,54 @@
   const connect = 'Conéctate para iniciar sesión y preparar esta caja.';
   let stock = $derived(new Map(local?.stock.map(item => [item.variantId, item.onHand])));
   let term = $derived(query.trim().toLowerCase());
-  let products = $derived(term && local ? local.variants.filter(item =>
-    [item.sku, item.barcode, item.name].some(field => field?.toLowerCase().includes(term))).slice(0, 20) : []);
+  let products = $derived.by(() => {
+    if (!term || !local) return [];
+    const exact: Local['variants'] = [];
+    const partial: Local['variants'] = [];
+    for (const item of local.variants) {
+      const sku = item.sku.toLowerCase();
+      const barcode = item.barcode?.toLowerCase();
+      if (sku === term || barcode === term) exact.push(item);
+      else if (partial.length < 20 && (sku.includes(term) || barcode?.includes(term)
+        || item.name.toLowerCase().includes(term))) partial.push(item);
+    }
+    return [...exact, ...partial].slice(0, 20);
+  });
   let customers = $derived(term && local ? local.customers.filter(item =>
     item.name.toLowerCase().includes(term) || item.phone?.includes(term)).slice(0, 20) : []);
 
+  let updating = $state(false);
+  let copyError = $state('');
+  let queued = false;
+
+  async function refreshCopy() {
+    if (updating) {
+      queued = true;
+      return;
+    }
+    updating = true;
+    do {
+      queued = false;
+      if (!local) break;
+      try {
+        await updateCopy(local);
+        copyError = '';
+      } catch {
+        copyError = 'La copia local puede estar desactualizada. Vuelve a actualizarla con conexión.';
+      }
+    } while (queued);
+    updating = false;
+  }
+
   async function download() {
     busy = true;
-    error = '';
+    copyError = '';
     try {
       await prepare(deviceId);
       local = await restore();
       if (!local) throw new Error();
     } catch {
-      error = 'No se pudo preparar la caja. Abre un turno en línea y revisa el almacenamiento del equipo.';
+      copyError = 'No se pudo preparar la caja. Abre un turno en línea y revisa el almacenamiento del equipo.';
     } finally {
       busy = false;
     }
@@ -150,6 +184,7 @@
       }
       const result = await http<{ expected: number; difference: number; saleId: string; total: number }>(path, data, scope);
       pending = undefined;
+      if (local) void refreshCopy();
       if (path === '/sales') {
         saleId = result.saleId;
         message = 'Venta registrada por ' + money(result.total) + '.';
@@ -175,13 +210,10 @@
       }
     }
     try {
-      if (!pending) {
-        await refresh();
-        if (local) await download();
-      }
+      if (!pending) await refresh();
     } catch {
       register = undefined;
-      error = 'No se pudo actualizar la caja.';
+      error ||= 'No se pudo actualizar la caja.';
     } finally {
       busy = false;
     }
@@ -205,11 +237,12 @@
     </div>
     {#if online && register}
       {#if local}<span aria-live="polite">Caja preparada</span>{/if}
-      <button class="secondary" disabled={locked} onclick={download}>
+      <button class="secondary" disabled={locked || updating} onclick={download}>
         {local ? 'Actualizar copia' : 'Preparar sin conexión'}
       </button>
     {/if}
   </div>
+  {#if copyError}<p role="alert">{copyError}</p>{/if}
   {#if !online && local}
     <section class="panel fields">
       <h2>{register ? 'Consulta local' : local.shift ? 'Turno abierto' : 'Sin turno abierto'}</h2>
