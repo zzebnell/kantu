@@ -15,7 +15,7 @@
     async function openPanel() {
       try {
         const account = await http<User>('/me', undefined, { signal: controller.signal });
-        active = await selection(account.userId);
+        active = await selection(account.userId, controller.signal);
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof HttpError && error.status === 401) {

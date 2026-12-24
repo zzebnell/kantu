@@ -11,6 +11,7 @@
   let token = $state('');
   let role = $state('cashier');
   let ids = $state<string[]>([]);
+  const controller = new AbortController();
   let busy = $state(true);
   let error = $state('');
   let message = $state('');
@@ -28,11 +29,11 @@
 
   async function load() {
     members = [];
-    user = await http<User>('/me');
-    active = await selection(user.userId);
+    user = await http<User>('/me', undefined, { signal: controller.signal });
+    active = await selection(user.userId, controller.signal);
     if (scope) {
       try {
-        members = (await http<{ items: Member[] }>('/members', undefined, scope)).items;
+        members = (await http<{ items: Member[] }>('/members', undefined, { ...scope, signal: controller.signal })).items;
       } catch (e) {
         if (!(e instanceof HttpError && e.status === 403)) throw e;
       }
@@ -86,7 +87,10 @@
     }
   }
 
-  onMount(() => { void run(load); });
+  onMount(() => {
+    void run(load);
+    return () => controller.abort();
+  });
 </script>
 
 <svelte:head><title>Equipo · Kantu</title></svelte:head>

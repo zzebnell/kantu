@@ -10,6 +10,7 @@
   let name = $state('');
   let branchName = $state('');
   let newBranch = $state('');
+  const controller = new AbortController();
   let busy = $state(true);
   let error = $state('');
   let user = $state<User>();
@@ -33,13 +34,16 @@
   }
 
   function selectBranch(id: string) {
+    if (controller.signal.aborted) return;
     branchId = id;
     remember(user!.userId, { businessId, branchId });
   }
 
   async function selectBusiness(id: string, preferred?: string) {
     const business = businesses.find(item => item.businessId === id)!;
-    const result = await http<{ items: Branch[] }>('/branches', undefined, options(id, business.branchId));
+    const result = await http<{ items: Branch[] }>('/branches', undefined, {
+      ...options(id, business.branchId), signal: controller.signal
+    });
     businessId = id;
     branches = result.items;
     selectBranch(branches.find(item => item.branchId === preferred)?.branchId ?? business.branchId);
@@ -48,14 +52,15 @@
 
   onMount(() => {
     void run(async () => {
-      const account = await http<User>('/me');
-      const active = await selection(account.userId);
+      const account = await http<User>('/me', undefined, { signal: controller.signal });
+      const active = await selection(account.userId, controller.signal);
       user = account;
       businesses = active.businesses;
       branches = active.branches;
       businessId = active.business?.businessId ?? '';
       branchId = active.branch?.branchId ?? '';
     });
+    return () => controller.abort();
   });
 
   async function createBusiness() {

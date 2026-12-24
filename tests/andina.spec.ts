@@ -44,10 +44,34 @@ test('andina', async ({ page }) => {
   await page.getByRole('link', { name: 'Panel', exact: true }).click();
   await expect(page.getByText('Miraflores')).toBeVisible();
   await expect(page.getByText('Sopocachi')).toHaveCount(0);
+
+  // La respuesta del panel anterior no debe revertir una elección más reciente.
+  const pending = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const delivered = Promise.withResolvers<void>();
+  await page.route('/api/v1/branches', async route => {
+    const response = await route.fetch();
+    pending.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+    delivered.resolve();
+  }, { times: 1 });
+  await page.reload();
+  await pending.promise;
+  try {
+    await page.getByRole('link', { name: 'Mis negocios' }).click();
+    await page.getByLabel('Sucursal activa').selectOption({ label: 'Sopocachi' });
+  } finally {
+    release.resolve();
+  }
+  await delivered.promise;
+  await page.getByRole('link', { name: 'Panel', exact: true }).click();
+  await expect(page.getByText('Sopocachi')).toBeVisible();
+
   await page.getByRole('link', { name: 'Mi cuenta' }).click();
   await page.getByRole('button', { name: 'Cerrar sesión' }).click();
   await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible();
   await page.goto('/');
   await expect(page).toHaveURL(/\/cuenta$/);
-  await expect(page.getByText('Miraflores')).toHaveCount(0);
+  await expect(page.getByText('Sopocachi')).toHaveCount(0);
 });
