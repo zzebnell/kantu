@@ -142,6 +142,7 @@
   <header>
     <h1>Caja</h1>
     {#if !pending}<a class="button secondary" href="/deudas">Deudas</a>{/if}
+    {#if !pending && register?.canExpense}<a class="button secondary" href={saleId ? "/ventas?id=" + saleId : "/ventas"}>Devoluciones</a>{/if}
   </header>
   <p><a href="/negocios">{locationName || 'Mis negocios'}</a> · {online ? 'En línea' : 'Sin conexión'}</p>
   <p role="status">{message}</p>
@@ -195,7 +196,7 @@
 </main>
 
 <style>
-  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: .8rem; }
+  header { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; margin-bottom: .8rem; }
   .balance {
     display: flex;
     flex-wrap: wrap;

@@ -3,6 +3,7 @@ mod contacts;
 mod credit;
 mod identity;
 mod import;
+mod returns;
 mod sales;
 mod shifts;
 mod stock;
@@ -26,6 +27,7 @@ pub fn app(pool: PgPool) -> Router {
         .merge(credit::routes())
         .merge(identity::routes())
         .merge(import::routes())
+        .merge(returns::routes())
         .merge(sales::routes())
         .merge(shifts::routes())
         .merge(stock::routes())

@@ -839,7 +839,8 @@ paths:
                         branchId: {type: string, format: uuid}
                         createdAt: {type: string, format: date-time}
                         qty: {type: string}
-                        origin: {type: string, enum: [purchase, adjustment, transfer, sale]}
+                        origin: {type: string, enum: [purchase, adjustment, transfer, sale, return, void]}
+                        returnId: {type: [string, 'null'], format: uuid}
                         saleId: {type: [string, 'null'], format: uuid}
                         transferId: {type: [string, 'null'], format: uuid}
                         purchaseId: {type: [string, 'null'], format: uuid}
@@ -1125,10 +1126,11 @@ paths:
                           allOf:
                             - {$ref: '#/components/schemas/SaleLine'}
                             - type: object
-                              required: [name, sku, total]
+                              required: [name, sku, total, remainingQty]
                               properties:
                                 name: {type: string}
                                 sku: {type: string}
+                                remainingQty: {type: [string, 'null'], description: Cantidad disponible para devolución. Nula para cajeros.}
                                 total: {$ref: '#/components/schemas/Cents'}
                       payments:
                         type: array
@@ -1136,6 +1138,72 @@ paths:
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /sales/{id}/returns:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+      - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: returnSale
+      summary: Devolver productos o anular el resto de una venta como administrador o propietario.
+      description: |
+        Requiere turno propio abierto en la sucursal de la venta. Para return indica cantidades
+        positivas sin repetir variantes. Para void envía lines vacío.
+        Se usa la diferencia de totales redondeados de la cantidad acumulada por línea.
+        Se descuenta primero la deuda. El reembolso solo usa pagos verificados y abonos
+        menos reembolsos previos. original distribuye en orden tarjeta, efectivo, QR y transferencia.
+        Un medio específico debe cubrir el reembolso completo. Solo el efectivo afecta al arqueo.
+        Un conflicto de operación, turno cerrado, exceso de cantidad o saldo insuficiente da 409.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/ShiftCommand'}
+                - type: object
+                  properties:
+                    payload:
+                      type: object
+                      additionalProperties: false
+                      required: [kind, lines, reason, refundMethod]
+                      properties:
+                        kind: {type: string, enum: [return, void]}
+                        reason: {type: string, minLength: 1, maxLength: 240}
+                        refundMethod: {type: string, enum: [original, cash, qr, card, transfer]}
+                        lines:
+                          type: array
+                          items:
+                            type: object
+                            additionalProperties: false
+                            required: [variantId, qty]
+                            properties:
+                              variantId: {type: string, format: uuid}
+                              qty: {type: string, pattern: '^[0-9]{1,15}([.][0-9]{1,3})?$'}
+      responses:
+        '201':
+          description: Operación registrada o repetición idéntica. Importes en centavos.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [returnId, refund, refunds, debtOffset]
+                properties:
+                  returnId: {type: string, format: uuid}
+                  refund: {$ref: '#/components/schemas/Cents'}
+                  debtOffset: {$ref: '#/components/schemas/Cents'}
+                  refunds:
+                    type: object
+                    propertyNames: {enum: [cash, qr, card, transfer]}
+                    additionalProperties: {$ref: '#/components/schemas/Cents'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '500': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}

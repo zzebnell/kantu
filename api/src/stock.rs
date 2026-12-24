@@ -228,6 +228,7 @@ struct Movement {
     purchase_id: Option<Uuid>,
     transfer_id: Option<Uuid>,
     sale_id: Option<Uuid>,
+    return_id: Option<Uuid>,
     supplier: Option<String>,
     cost: Option<i64>,
     reason: Option<String>,
@@ -253,7 +254,7 @@ async fn history(
         .ok_or(MISSING)?;
     let rows = sqlx::query(
          r#"SELECT m.id,m.branch_id,m.user_id,to_char(m.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created,
- trim_scale(m.qty)::text AS qty,m.origin,m.sale_id,m.transfer_id,m.purchase_id,c.name,m.cost,m.reason,
+ trim_scale(m.qty)::text AS qty,m.origin,m.return_id,m.sale_id,m.transfer_id,m.purchase_id,c.name,m.cost,m.reason,
  trim_scale(sum(m.qty) OVER ())::text AS total
          FROM stock_movements m LEFT JOIN purchases p ON (m.business_id,m.branch_id,m.purchase_id)=(p.business_id,p.branch_id,p.id)
          LEFT JOIN contacts c ON (p.business_id,p.supplier_id)=(c.business_id,c.id)
@@ -279,6 +280,7 @@ async fn history(
             origin: r.get("origin"),
             purchase_id: r.get("purchase_id"),
             sale_id: r.get("sale_id"),
+            return_id: r.get("return_id"),
             transfer_id: r.get("transfer_id"),
             supplier: r.get("name"),
             cost: r.get("cost"),

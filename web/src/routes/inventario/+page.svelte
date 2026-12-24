@@ -8,7 +8,12 @@
   type Results = { items: Variant[]; next?: string; canEdit: boolean };
   type Supplier = { contactId: string; name: string; phone?: string };
   type Balance = { onHand: string; available: string };
+  const origins = {
+    purchase: 'Compra', adjustment: 'Ajuste', transfer: 'Traspaso',
+    sale: 'Venta', return: 'Devolución', void: 'Anulación'
+  };
   type Movement = {
+    origin: keyof typeof origins; returnId?: string;
     movementId: string; transferId?: string; saleId?: string; createdAt: string; qty: string; reason?: string;
     supplier?: string; cost: number | null; userId: string;
   };
@@ -220,10 +225,14 @@
         <h2>Historial reciente</h2>
         {#each movements as item (item.movementId)}
           <article>
-            <header><b>{item.saleId ? 'Venta' : item.transferId ? 'Traspaso' : item.cost === null ? 'Ajuste' : 'Compra'}</b>
+            <header><b>{origins[item.origin]}</b>
               <b>{item.qty.startsWith('-') ? '' : '+'}{item.qty.replace('.', ',')}</b>
             </header>
             <p>{item.saleId ?? item.transferId ?? item.reason ?? item.supplier}</p>
+            {#if item.returnId}
+              <p>{item.reason}</p>
+              <small>Operación · {item.returnId}</small>
+            {/if}
             {#if item.cost !== null}
               <p>Bs {String(item.cost).padStart(3, '0').replace(/(..)$/, ',$1')} por unidad</p>
             {/if}

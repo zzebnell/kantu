@@ -232,7 +232,10 @@ async fn receipt(
             'createdAt',to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
             'total',total,'due',due,
             'lines',(SELECT json_agg(json_build_object('variantId',l.variant_id,'name',l.name,
-                'sku',l.sku,'qty',trim_scale(l.qty)::text,'price',l.price,'total',l.total) ORDER BY position)
+                'sku',l.sku,'qty',trim_scale(l.qty)::text,'price',l.price,'total',l.total,
+                'remainingQty',CASE WHEN catalog_access(true) THEN trim_scale(l.qty-(SELECT coalesce(sum(m.qty),0)
+                    FROM stock_movements m WHERE m.business_id=l.business_id AND m.branch_id=l.branch_id
+                    AND m.sale_id=l.sale_id AND m.variant_id=l.variant_id AND m.return_id IS NOT NULL))::text END) ORDER BY position)
                 FROM sale_lines l WHERE l.business_id=s.business_id AND l.branch_id=s.branch_id AND l.sale_id=s.id),
             'payments',coalesce((SELECT json_agg(json_build_object('method',method,'amount',amount,
                 'verified',verified) ORDER BY position) FROM sale_payments p WHERE p.business_id=s.business_id
