@@ -1,4 +1,5 @@
 mod catalog;
+mod contacts;
 mod identity;
 mod import;
 mod team;
@@ -16,6 +17,7 @@ pub fn app(pool: PgPool) -> Router {
     let api = Router::new()
         .route("/health", get(health))
         .merge(catalog::routes())
+        .merge(contacts::routes())
         .merge(identity::routes())
         .merge(import::routes())
         .merge(team::routes())

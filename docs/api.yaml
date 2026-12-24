@@ -424,6 +424,99 @@ paths:
         '408': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /contacts:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+    get:
+      operationId: listContacts
+      summary: Listar contactos activos del negocio por tipo
+      description: El cajero solo consulta clientes. Administradores y propietarios también consultan proveedores.
+      security: [{session: []}]
+      parameters:
+        - {in: query, name: kind, required: true, schema: {type: string, enum: [customer, supplier]}}
+      responses:
+        '200':
+          description: Contactos ordenados por nombre e identificador y permiso de edición
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, canEdit]
+                properties:
+                  canEdit: {type: boolean}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [contactId, name, phone]
+                      properties:
+                        contactId: {type: string, format: uuid}
+                        name: {$ref: '#/components/schemas/Name'}
+                        phone: {type: [string, 'null'], maxLength: 40}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createContact
+      summary: Crear un cliente o, con rol de administrador o propietario, un proveedor
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, name]
+              properties:
+                kind: {type: string, enum: [customer, supplier]}
+                name: {$ref: '#/components/schemas/Name'}
+                phone: {type: string, maxLength: 40}
+      responses:
+        '201':
+          description: Contacto creado
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [contactId]
+                properties:
+                  contactId: {type: string, format: uuid}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /contacts/{id}:
+    patch:
+      operationId: updateContact
+      summary: Editar o archivar un contacto como administrador o propietario
+      description: El tipo es inmutable. Un teléfono vacío borra el número. Archivar conserva las referencias.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Business'}
+        - {$ref: '#/components/parameters/Branch'}
+        - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: {$ref: '#/components/schemas/Name'}
+                phone: {type: string, maxLength: 40}
+                archived: {type: boolean}
+      responses:
+        '204': {description: Contacto actualizado}
+        '404': {$ref: '#/components/responses/Error'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /products:
     post:
       operationId: createProduct

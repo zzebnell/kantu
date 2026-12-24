@@ -7,7 +7,7 @@
   let { children } = $props();
   let dark = $state(false);
   let account = $derived(page.url.pathname === '/cuenta');
-  const links = [['/', 'Panel'], ['/negocios', 'Mis negocios'], ['/productos', 'Productos'], ['/equipo', 'Equipo']];
+  const links = [['/', 'Panel'], ['/negocios', 'Mis negocios'], ['/productos', 'Productos'], ['/contactos', 'Contactos'], ['/equipo', 'Equipo']];
 
   onMount(() => {
     dark = document.documentElement.dataset.theme === 'dark';
@@ -95,7 +95,7 @@
   .links a:hover, .toggle:hover { background: var(--tint); color: var(--ink); }
   .links a[aria-current], .profile { background: var(--ink); color: var(--paper); }
   .profile:hover { background: var(--action-hover); color: var(--on-action); }
-  @media (max-width: 52rem) {
+  @media (max-width: 60rem) {
     nav { flex-wrap: wrap; border-radius: 1.65rem; padding: .5rem; gap: .45rem; }
     .home { margin-left: .55rem; }
     .links { order: 1; width: 100%; flex-wrap: wrap; justify-content: space-evenly; gap: 0; }
