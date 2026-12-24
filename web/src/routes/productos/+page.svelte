@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
+  import Import from '#lib/Import.svelte';
   import { http, HttpError, type User } from '#lib/http.ts';
   import { options, selection } from '#lib/scope.ts';
 
@@ -19,6 +20,8 @@
   let query = $state('');
   let filter = $state('');
   let editing = $state(false);
+  let importing = $state(false);
+  let importButton = $state<HTMLButtonElement>();
   let selected = $state<Item>();
   let name = $state('');
   let category = $state('');
@@ -99,6 +102,23 @@
     firstField?.focus();
   }
 
+  async function closeImport() {
+    importing = false;
+    await tick();
+    importButton?.focus();
+  }
+
+  async function imported(count: number) {
+    importing = false;
+    query = filter = '';
+    items = [];
+    await run(async () => {
+      message = count === 1 ? 'Se importó 1 producto.' : `Se importaron ${count} productos.`;
+      await search();
+    });
+    importButton?.focus();
+  }
+
   async function save(archive = false) {
     if (!scope) return;
     const data = archive ? { archived: true } : {
@@ -133,11 +153,18 @@
       {#if active?.branch}<p>{active.business.name} · {active.branch.name}</p>{/if}
       <h1>{editing ? selected ? 'Editar producto' : 'Nuevo producto' : 'Productos'}</h1>
     </div>
-    {#if canEdit && !editing}<button disabled={busy} onclick={() => start()}>Nuevo producto</button>{/if}
+    {#if canEdit && !editing && !importing}
+      <div class="row">
+        <button class="secondary" bind:this={importButton} disabled={busy} onclick={() => { importing = true; error = message = ''; }}>Importar CSV</button>
+        <button disabled={busy} onclick={() => start()}>Nuevo producto</button>
+      </div>
+    {/if}
   </header>
   {#if error}<p role="alert">{error} <a href="/cuenta">Mi cuenta</a></p>{/if}
   {#if message}<p role="status">{message}</p>{/if}
-  {#if editing}
+  {#if importing && scope && canEdit}
+    <Import {scope} onClose={closeImport} onImported={imported} />
+  {:else if editing}
     <form class="panel" onsubmit={e => { e.preventDefault(); run(() => save()); }}>
       <div class="pair">
         <label>Nombre<input disabled={busy} bind:this={firstField} required maxlength="120" bind:value={name} /></label>

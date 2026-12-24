@@ -1,5 +1,6 @@
 mod catalog;
 mod identity;
+mod import;
 mod team;
 mod tenancy;
 use std::time::Duration;
@@ -16,6 +17,7 @@ pub fn app(pool: PgPool) -> Router {
         .route("/health", get(health))
         .merge(catalog::routes())
         .merge(identity::routes())
+        .merge(import::routes())
         .merge(team::routes())
         .merge(tenancy::routes());
     Router::new().nest("/api/v1", api).with_state(pool)
