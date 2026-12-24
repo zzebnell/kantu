@@ -62,12 +62,44 @@ test('turno', async ({ api, page }) => {
     .toEqual({ expected: 10000, difference: 0 });
 
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.goto('/negocios');
-  await page.getByRole('link', { name: 'Caja', exact: true }).click();
-  await page.getByLabel('Fondo inicial').fill('100,01');
-  await page.getByRole('button', { name: 'Abrir turno' }).click();
-  await expect(page.getByLabel('Importe')).toBeVisible();
-  await page.reload();
+  const sibling = await page.context().newPage();
+  const tabs = [page, sibling];
+  await Promise.all(tabs.map(async tab => {
+    // Widen the first-read race between renderer processes.
+    await tab.addInitScript(() => {
+      const read = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key) {
+        const value = read.call(this, key);
+        if (key.startsWith('kantu.device:') && value === null) {
+          const until = performance.now() + 500;
+          while (performance.now() < until) { /* simulate a suspended tab */ }
+        }
+        return value;
+      };
+    });
+    await tab.goto('/negocios');
+  }));
+  await Promise.all(tabs.map(async tab => {
+    await tab.getByRole('link', { name: 'Caja', exact: true }).click();
+    await tab.getByLabel('Fondo inicial').fill('100,01');
+  }));
+  const attempts = await Promise.all(tabs.map(async tab => {
+    const response = tab.waitForResponse('**/api/v1/shifts');
+    await tab.getByRole('button', { name: 'Abrir turno' }).click();
+    return response;
+  }));
+  expect(attempts.map(r => r.status()).sort()).toEqual([201, 409]);
+  const opened = attempts.find(r => r.ok())!;
+  const { shiftId } = await opened.json();
+  const { deviceId: registered } = opened.request().postDataJSON();
+  await Promise.all(tabs.map(async tab => {
+    await expect(tab.getByLabel('Importe')).toBeVisible();
+    const active = tab.waitForResponse('**/api/v1/shifts/active/' + registered);
+    await tab.reload();
+    expect((await (await active).json()).shift.shiftId).toBe(shiftId);
+    await expect(tab.getByLabel('Importe')).toBeVisible();
+  }));
+  await sibling.close();
   await page.getByLabel('Importe').fill('15');
   await page.getByLabel('Motivo del egreso').fill('Taxi');
   await page.route('**/api/v1/expenses', async route => {

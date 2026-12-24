@@ -48,8 +48,13 @@
       locationName = business.name + ' · ' + branch.name;
       scope = options(business.businessId, branch.branchId);
       const key = ['kantu.device', userId, business.businessId, branch.branchId].join(':');
-      deviceId = localStorage.getItem(key) ?? crypto.randomUUID();
-      localStorage.setItem(key, deviceId);
+      deviceId = await navigator.locks.request(key, () => {
+        const existing = localStorage.getItem(key);
+        if (existing) return existing;
+        const id = crypto.randomUUID();
+        localStorage.setItem(key, id);
+        return id;
+      });
       await refresh();
     } catch {
       error = 'No se pudo consultar la caja. Revisa tu sesión y la conexión.';
