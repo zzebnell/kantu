@@ -60,3 +60,26 @@ Para probar los cobros y las devoluciones simultáneas con dos conexiones a Post
 ```sh
 TEST_CONCURRENCY=1 npx playwright test tests/deuda.spec.ts tests/devolucion.spec.ts --workers=1
 ```
+
+## Probar la caja sin conexión
+
+Usa un perfil de navegador de prueba. Para actualizar la base de una entrega anterior, detén la API, conserva el volumen de PostgreSQL y repite **Arranque local**. En otra terminal, desde la raíz, instala las dependencias si aún no lo hiciste y ejecuta la versión compilada. El modo de desarrollo de Vite no activa la preparación sin conexión.
+
+```sh
+npm ci
+npm run build -w web
+npm run preview -w web -- --host 127.0.0.1 --port 4173 --strictPort
+```
+
+1. Abre [Cuenta](http://127.0.0.1:4173/cuenta). Inicia sesión en un negocio de prueba con productos disponibles y abre un turno en **Caja**.
+2. Pulsa **Preparar sin conexión**. Cuando aparezca **Caja preparada**, puedes instalar la aplicación desde el navegador si es compatible.
+3. Simula un corte de red en el navegador, recarga [Caja](http://127.0.0.1:4173/caja) y registra una venta de prueba en efectivo. Comprueba que aparece el comprobante y aumenta el contador de pendientes.
+4. Recarga otra vez sin conexión. Verifica que se mantengan el saldo de caja y los pendientes. Restablece la conexión y comprueba que el contador vuelva a cero y que el inventario haya descontado la venta una sola vez.
+
+Usa siempre el mismo perfil, dirección y puerto. Cambiar de puerto o alternar entre `localhost` y `127.0.0.1` abre un almacenamiento distinto. Conserva los datos del sitio mientras existan pendientes. Consulta la [guía de caja](docs/caja.md) y el [protocolo de sincronización](docs/sincronizacion.md) para recuperar una sesión o investigar un rechazo.
+
+Para repetir las pruebas de preparación, venta sin red y reconciliación, detén la vista previa y ejecuta
+
+```sh
+TEST_CONCURRENCY=1 npx playwright test tests/local.spec.ts tests/cola.spec.ts tests/sync.spec.ts --workers=1
+```
