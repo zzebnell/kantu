@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { http, HttpError, type User } from '#lib/http.ts';
   import { deviceKey, options, selection } from '#lib/scope.ts';
+  import { current, prepare, restore, type Local } from '#lib/local.ts';
 
   type Register = { shift: { shiftId: string; opening: number; expected: number } | null; canExpense: boolean };
   type Request = {
@@ -27,6 +28,49 @@
   let explanation = $state('');
   let error = $state('');
   let message = $state('');
+
+  let local = $state.raw<Local>();
+  let query = $state('');
+  const connect = 'Conéctate para iniciar sesión y preparar esta caja.';
+  let stock = $derived(new Map(local?.stock.map(item => [item.variantId, item.onHand])));
+  let term = $derived(query.trim().toLowerCase());
+  let products = $derived(term && local ? local.variants.filter(item =>
+    [item.sku, item.barcode, item.name].some(field => field?.toLowerCase().includes(term))).slice(0, 20) : []);
+  let customers = $derived(term && local ? local.customers.filter(item =>
+    item.name.toLowerCase().includes(term) || item.phone?.includes(term)).slice(0, 20) : []);
+
+  async function download() {
+    busy = true;
+    error = '';
+    try {
+      await prepare(deviceId);
+      local = await restore();
+      if (!local) throw new Error();
+    } catch {
+      error = 'No se pudo preparar la caja. Abre un turno en línea y revisa el almacenamiento del equipo.';
+    } finally {
+      busy = false;
+    }
+  }
+
+  function validate() {
+    if (local && !current(local)) {
+      local = undefined;
+      locationName = query = message = saleId = '';
+      register = undefined;
+      error = connect;
+    }
+  }
+
+  async function offline() {
+    online = false;
+    validate();
+    const saved = await restore().catch(() => undefined);
+    if (online) return;
+    local = !register || saved?.deviceId === deviceId ? saved : undefined;
+    if (local) locationName = local.locationName;
+    else if (!register) error = connect;
+  }
 
   function sell(payload: object) {
     if (locked || !register?.shift) return;
@@ -61,14 +105,20 @@
         return id;
       });
       await refresh();
-    } catch {
+      const saved = await restore().catch(() => undefined);
+      local = saved?.deviceId === deviceId ? saved : undefined;
+    } catch (e) {
+      if (e instanceof TypeError) return offline();
       error = 'No se pudo consultar la caja. Revisa tu sesión y la conexión.';
     }
   }
 
   onMount(() => {
     online = navigator.onLine;
-    void load();
+    if (online) void load();
+    else void offline();
+    const timer = setInterval(validate, 1000);
+    return () => clearInterval(timer);
   });
 
   function submit(event: SubmitEvent, path: Request['path'], value: string) {
@@ -125,7 +175,10 @@
       }
     }
     try {
-      if (!pending) await refresh();
+      if (!pending) {
+        await refresh();
+        if (local) await download();
+      }
     } catch {
       register = undefined;
       error = 'No se pudo actualizar la caja.';
@@ -135,16 +188,49 @@
   }
 </script>
 
-<svelte:window ononline={() => online = true} onoffline={() => online = false} />
+<svelte:window ononline={() => { online = true; if (!register && !pending) void load(); }}
+  onoffline={offline} onfocus={validate} onstorage={validate} />
 <svelte:head><title>Caja · Kantu</title></svelte:head>
 
 <main class="settings">
   <header>
     <h1>Caja</h1>
-    {#if !pending}<a class="button secondary" href="/deudas">Deudas</a>{/if}
-    {#if !pending && register?.canExpense}<a class="button secondary" href={saleId ? "/ventas?id=" + saleId : "/ventas"}>Devoluciones</a>{/if}
+    {#if online && !pending}<a class="button secondary" href="/deudas">Deudas</a>{/if}
+    {#if online && !pending && register?.canExpense}<a class="button secondary" href={saleId ? "/ventas?id=" + saleId : "/ventas"}>Devoluciones</a>{/if}
   </header>
-  <p><a href="/negocios">{locationName || 'Mis negocios'}</a> · {online ? 'En línea' : 'Sin conexión'}</p>
+  <div class="connection">
+    <div>
+      {#if online}<a href="/negocios">{locationName || 'Mis negocios'}</a>{:else}{locationName}{/if}
+      <p aria-live="polite">{online ? 'En línea' : 'Sin conexión'} · {pending ? '1 pendiente' : '0 pendientes'}</p>
+    </div>
+    {#if online && register}
+      {#if local}<span aria-live="polite">Caja preparada</span>{/if}
+      <button class="secondary" disabled={locked} onclick={download}>
+        {local ? 'Actualizar copia' : 'Preparar sin conexión'}
+      </button>
+    {/if}
+  </div>
+  {#if !online && local}
+    <section class="panel fields">
+      <h2>{register ? 'Consulta local' : local.shift ? 'Turno abierto' : 'Sin turno abierto'}</h2>
+      <p>Consulta de la última copia. {!register && local.shift ? 'Efectivo esperado ' + money(local.shift.expected) : ''}</p>
+      <label>Buscar producto o cliente
+        <input type="search" bind:value={query} placeholder="Nombre, SKU, código o teléfono" />
+      </label>
+      {#if term}
+        <div aria-live="polite">
+          {#each products as item}
+            <article><b>{item.name} · {money(item.price)}</b>
+              <p>{item.sku} · Disponible {stock.get(item.variantId)}</p></article>
+          {/each}
+          {#each customers as item}
+            <article><b>{item.name}</b><p>Cliente {item.phone ?? ''}</p></article>
+          {/each}
+          {#if !products.length && !customers.length}<p>Sin coincidencias</p>{/if}
+        </div>
+      {/if}
+    </section>
+  {/if}
   <p role="status">{message}</p>
   {#if error}<p role="alert">{error}</p>{/if}
   {#if pending && !busy}
@@ -153,7 +239,9 @@
     {/if}
     <button disabled={!online} onclick={send}>Reintentar</button>
   {/if}
-  {#if register}
+  {#if !online && !register}
+    {#if !local && !error}<p>Consultando copia…</p>{/if}
+  {:else if register}
     {#if register.shift}
       <section class="panel balance">
         <div><h2>Turno abierto</h2><p>Fondo inicial {money(register.shift.opening)}</p></div>
@@ -196,6 +284,10 @@
 </main>
 
 <style>
+  .connection { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+  .connection > div { margin-right: auto; }
+  .connection span { font-weight: 600; }
+  article { border-top: 1px solid var(--line); padding: .75rem 0; }
   header { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; margin-bottom: .8rem; }
   .balance {
     display: flex;

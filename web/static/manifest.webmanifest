@@ -1,0 +1,13 @@
+{
+  "name": "Kantu · Caja",
+  "short_name": "Kantu",
+  "lang": "es-BO",
+  "start_url": "/caja",
+  "display": "standalone",
+  "theme_color": "#07574B",
+  "background_color": "#FFF7DF",
+  "icons": [
+    { "src": "/kantu-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/kantu-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

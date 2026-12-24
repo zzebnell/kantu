@@ -21,7 +21,7 @@ export default defineConfig({
     gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
     reuseExistingServer: false,
   }, {
-    command: "npm run dev -w web -- --host 127.0.0.1 --port 46102 --strictPort",
+    command: "npm run build -w web && npm run preview -w web -- --host 127.0.0.1 --port 46102 --strictPort",
     env: { API_TARGET: `http://${host}:${port}` },
     port: 46102,
   }],

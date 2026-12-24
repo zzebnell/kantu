@@ -1,3 +1,4 @@
+mod bootstrap;
 mod catalog;
 mod contacts;
 mod credit;
@@ -22,6 +23,7 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(3);
 pub fn app(pool: PgPool) -> Router {
     let api = Router::new()
         .route("/health", get(health))
+        .merge(bootstrap::routes())
         .merge(catalog::routes())
         .merge(contacts::routes())
         .merge(credit::routes())

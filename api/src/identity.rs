@@ -3,7 +3,7 @@ use axum::{
     Json, Router,
     extract::{State, rejection::JsonRejection},
     http::{HeaderMap, StatusCode, header},
-    response::{IntoResponse, Response},
+    response::{AppendHeaders, IntoResponse, Response},
     routing::{get, post},
 };
 use lettre::{Address, AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
@@ -235,7 +235,16 @@ fn cookie(value: &str, age: u32) -> Response {
     };
     let cookie =
         format!("kantu={value}; Path=/api/v1; Max-Age={age}; HttpOnly; SameSite=Strict{secure}");
-    (StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response()
+    // Non-credential marker for offline preparation. Never expose the API session.
+    let marker = format!(
+        "kantu_local={}; Path=/; Max-Age={age}; SameSite=Strict{secure}",
+        Uuid::new_v4()
+    );
+    (
+        StatusCode::NO_CONTENT,
+        AppendHeaders([(header::SET_COOKIE, cookie), (header::SET_COOKIE, marker)]),
+    )
+        .into_response()
 }
 async fn login(State(pool): State<PgPool>, body: Body<Credentials>) -> Result<Response, Error> {
     let Credentials { email, password } = input(body)?;

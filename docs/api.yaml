@@ -85,7 +85,7 @@ paths:
                 password: {$ref: '#/components/schemas/password'}
       responses:
         '204':
-          description: Sesión iniciada por cookie HttpOnly.
+          description: Sesión iniciada por cookie HttpOnly. La cookie auxiliar kantu_local identifica la preparación local y no autentica solicitudes.
         '401': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '429': {$ref: '#/components/responses/Error'}
@@ -133,7 +133,7 @@ paths:
       security: [{session: [], csrf: []}]
       responses:
         '204':
-          description: Sesión revocada.
+          description: Sesión revocada y marca de preparación eliminada.
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
@@ -888,6 +888,73 @@ paths:
         '409': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /bootstrap:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+      - {name: X-Device-Id, in: header, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: bootstrap
+      summary: Descarga una copia consistente de caja para el equipo registrado por la cuenta en esta sucursal.
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Catálogo de mostrador y clientes activos. Cursor por negocio, cero hasta el primer evento.
+          headers:
+            Cache-Control: {schema: {type: string, const: 'private, no-store'}}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [cursor, variants, customers, stock, permissions, shift]
+                properties:
+                  cursor: {type: integer, minimum: 0, maximum: 9007199254740991}
+                  variants:
+                    type: array
+                    items:
+                      type: object
+                      required: [variantId, name, sku, barcode, price]
+                      properties:
+                        variantId: {type: string, format: uuid}
+                        name: {type: string}
+                        sku: {type: string}
+                        barcode: {type: [string, 'null']}
+                        price: {$ref: '#/components/schemas/Cents'}
+                  customers:
+                    type: array
+                    items:
+                      type: object
+                      required: [contactId, name, phone]
+                      properties:
+                        contactId: {type: string, format: uuid}
+                        name: {type: string}
+                        phone: {type: [string, 'null']}
+                  stock:
+                    type: array
+                    items:
+                      type: object
+                      required: [variantId, onHand]
+                      properties:
+                        variantId: {type: string, format: uuid}
+                        onHand: {type: string, description: Cantidad decimal exacta de la sucursal.}
+                  permissions:
+                    type: object
+                    required: [canCredit, canExpense]
+                    properties:
+                      canCredit: {type: boolean}
+                      canExpense: {type: boolean}
+                  shift:
+                    type: [object, 'null']
+                    required: [shiftId, opening, expected]
+                    properties:
+                      shiftId: {type: string, format: uuid}
+                      opening: {$ref: '#/components/schemas/Cents'}
+                      expected: {type: integer}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
   /shifts/active/{device}:
     parameters:

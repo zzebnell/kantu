@@ -47,3 +47,19 @@ Esta entrega requiere conexión para confirmar operaciones. Si aparece **Reinten
 Registra los egresos con su motivo como administrador. Cuenta el efectivo físico y escríbelo en **Arqueo**. Si difiere del esperado, revisa los movimientos y explica la diferencia antes de pulsar **Cerrar turno**.
 
 El efectivo esperado suma fondo inicial, ventas y abonos en efectivo, y descuenta egresos y reembolsos en efectivo.
+
+## Preparar la consulta sin conexión
+
+Usa un equipo de confianza y una conexión segura. Para probar en localhost, inicia la API con la migración 012 aplicada y ejecuta desde la raíz
+
+```sh
+npm run build -w web
+npm run preview -w web
+```
+
+1. Inicia sesión, selecciona el negocio y la sucursal y abre un turno en **Caja** para registrar este equipo.
+2. Pulsa **Preparar sin conexión** y espera **Caja preparada**. Repite la preparación para cada sucursal que necesites en esta sesión. Puedes instalar Kantu desde el menú del navegador.
+3. Usa **Actualizar copia** después de cambiar el catálogo o los clientes. La consulta muestra los datos de la última descarga, que pueden diferir del saldo actual.
+4. Sin red, abre la aplicación o vuelve a cargar `/caja`. Busca por nombre, SKU, código de barras o teléfono. Esta entrega permite consultar la copia. Los cobros y los cambios de turno todavía requieren conexión.
+
+Cerrar la sesión o entrar de nuevo invalida la preparación. La marca local vence a las 12 horas, igual que la sesión. La copia permanece en IndexedDB, separada por cuenta, negocio, sucursal y dispositivo. Las actualizaciones de la aplicación solo retiran recursos antiguos de la interfaz. Protege el perfil del navegador y evita borrar sus datos.
