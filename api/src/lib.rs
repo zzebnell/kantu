@@ -8,6 +8,7 @@ mod returns;
 mod sales;
 mod shifts;
 mod stock;
+mod sync;
 mod team;
 mod tenancy;
 mod transfers;
@@ -33,6 +34,7 @@ pub fn app(pool: PgPool) -> Router {
         .merge(sales::routes())
         .merge(shifts::routes())
         .merge(stock::routes())
+        .merge(sync::routes())
         .merge(team::routes())
         .merge(transfers::routes())
         .merge(tenancy::routes());

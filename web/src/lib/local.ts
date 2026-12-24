@@ -3,7 +3,7 @@ import { http, type User } from '#lib/http.ts';
 import { deviceKey, options, selection, type Scope } from '#lib/scope.ts';
 
 type Variant = { variantId: string; name: string; sku: string; barcode: string | null; price: number };
-type Snapshot = {
+export type Snapshot = {
   cursor: number;
   variants: Variant[];
   customers: { contactId: string; name: string; phone: string | null }[];
@@ -12,7 +12,7 @@ type Snapshot = {
   shift: { shiftId: string; opening: number; expected: number } | null;
 };
 export type Location = Scope & { userId: string; deviceId: string };
-export type Local = Snapshot & Location & { pendingCount: number; locationName: string; session: string };
+export type Local = Snapshot & Location & { review?: string; pendingCount: number; locationName: string; session: string };
 
 function marker() {
   return document.cookie.match(/(?:^|; *)kantu_local=([^;]+)/)?.[1];

@@ -45,6 +45,36 @@ async fn open(
 ) -> Result<(StatusCode, Json<Value>), Error> {
     let mut scope = with_scope(&pool, &headers, true).await?;
     let Json(data) = body.map_err(|_| INVALID)?;
+    let result = start(&mut scope, data).await?;
+    scope.tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(result)))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Fund {
+    opening: i64,
+}
+
+pub(crate) async fn sync_open(mut scope: Scope, cmd: Command<Fund>) -> Result<Value, Error> {
+    let result = start(
+        &mut scope,
+        Opening {
+            device_id: cmd.device_id,
+            shift_id: cmd.shift_id,
+            opening: cmd.payload.opening,
+        },
+    )
+    .await?;
+    if let Some(previous) = cmd.begin(&mut scope, "open").await? {
+        return Ok(previous);
+    }
+    cmd.remember(&mut scope, "open", &result).await?;
+    scope.tx.commit().await?;
+    Ok(result)
+}
+
+async fn start(scope: &mut Scope, data: Opening) -> Result<Value, Error> {
     if !(0..=MAX).contains(&data.opening) {
         return Err(INVALID);
     }
@@ -75,8 +105,7 @@ async fn open(
             .await?
             .ok_or(Error(StatusCode::CONFLICT, "shift_conflict"))?;
     }
-    scope.tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(json!({"shiftId":data.shift_id}))))
+    Ok(json!({"shiftId":data.shift_id}))
 }
 
 async fn active(
@@ -135,7 +164,19 @@ impl<T: Serialize> Command<T> {
                 })?))
             }
             None if closed => Err(Error(StatusCode::CONFLICT, "shift_closed")),
-            None => Ok(None),
+            None => {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT FROM sync_reviews WHERE business_id=current_business()
+                    AND user_id=current_account() AND operation_id=$1)",
+                )
+                .bind(self.operation_id)
+                .fetch_one(&mut *scope.tx)
+                .await?;
+                if blocked {
+                    return Err(CONFLICT);
+                }
+                Ok(None)
+            }
         }
     }
 
@@ -196,7 +237,7 @@ pub(crate) async fn expected_cash(scope: &mut Scope, id: Uuid) -> Result<i64, Er
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Close {
+pub(crate) struct Close {
     counted: i64,
     reason: Option<String>,
 }
@@ -206,10 +247,14 @@ async fn close(
     headers: HeaderMap,
     body: Result<Json<Command<Close>>, JsonRejection>,
 ) -> Result<Json<Value>, Error> {
-    let mut scope = with_scope(&pool, &headers, true).await?;
+    let scope = with_scope(&pool, &headers, true).await?;
     let Json(cmd) = body.map_err(|_| INVALID)?;
+    apply_close(scope, cmd).await.map(Json)
+}
+
+pub(crate) async fn apply_close(mut scope: Scope, cmd: Command<Close>) -> Result<Value, Error> {
     if let Some(result) = cmd.begin(&mut scope, "close").await? {
-        return Ok(Json(result));
+        return Ok(result);
     }
     let counted = cmd.payload.counted;
     let expected = expected_cash(&mut scope, cmd.shift_id).await?;
@@ -243,5 +288,5 @@ async fn close(
     let result = json!({"expected":expected,"difference":counted-expected});
     cmd.remember(&mut scope, "close", &result).await?;
     scope.tx.commit().await?;
-    Ok(Json(result))
+    Ok(result)
 }

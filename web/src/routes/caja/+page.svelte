@@ -5,6 +5,7 @@
   import { deviceKey, options, selection } from '#lib/scope.ts';
   import { current, prepare, previousCount, restore, updateCopy, type Local } from '#lib/local.ts';
 
+  import { sync } from '#lib/sync.ts';
   import { enqueue, pending as commands, uuid7, type Command, type Sale } from '#lib/outbox.ts';
 
   type Register = { shift: { shiftId: string; opening: number; expected: number } | null; canExpense: boolean };
@@ -25,7 +26,7 @@
   let waiting = $state(0);
   let count = $derived((local?.pendingCount ?? waiting) + (pending ? 1 : 0));
   let workingLocal = $derived(!online || !!local?.pendingCount);
-  let locked = $derived((workingLocal && !local) || busy || !!pending);
+  let locked = $derived((workingLocal && !local) || busy || !!pending || !!local?.review);
   let receipts = $state<string[]>([]);
   let channel: BroadcastChannel | undefined;
   let saleId = $state('');
@@ -80,6 +81,24 @@
     updating = false;
   }
 
+  let syncing = $state(false);
+  let syncError = $state(false);
+
+  async function reconcile() {
+    if (syncing || !online || !local || local.review || pending) return;
+    syncing = true;
+    syncError = false;
+    try {
+      await sync();
+      if (local && current(local) && !pending) await reloadLocal();
+    } catch {
+      syncError = true;
+    } finally {
+      syncing = false;
+      validate();
+    }
+  }
+
   async function download() {
     busy = true;
     copyError = '';
@@ -88,7 +107,7 @@
       local = await restore();
       if (!local) throw new Error();
       waiting = 0;
-      if (local.pendingCount) await useLocal(local);
+      if (local.pendingCount) { await useLocal(local); void reconcile(); }
     } catch {
       copyError = 'No se pudo preparar la caja. Abre un turno en línea y revisa el almacenamiento del equipo.';
     } finally {
@@ -109,12 +128,16 @@
   async function useLocal(saved: Local) {
     if (!current(saved) || (deviceId && saved.deviceId !== deviceId)) return;
     if (register?.shift?.shiftId !== saved.shift?.shiftId) saleId = '';
+    if (local?.pendingCount && !saved.pendingCount) {
+      saleId = '';
+      message = 'Operaciones sincronizadas. Turnos conciliados.';
+    }
     local = saved;
     deviceId = saved.deviceId;
     accountId = saved.userId;
     locationName = saved.locationName;
     scope = options(saved.businessId, saved.branchId);
-    register = { shift: saved.shift, canExpense: false };
+    register = { shift: saved.shift, canExpense: online && !saved.pendingCount && saved.permissions.canExpense };
     if (saved.pendingCount) {
       const sales = (await commands()).filter(c => c.kind === 'sale');
       if (current(saved)) receipts = sales.map(c => c.operationId);
@@ -152,6 +175,7 @@
     } finally {
       busy = false;
       validate();
+      void reconcile();
     }
   }
 
@@ -183,6 +207,12 @@
     error = '';
     try {
       const { userId } = await http<User>('/me');
+      const prepared = await restore().catch(() => undefined);
+      if (prepared?.pendingCount && prepared.userId === userId) {
+        await useLocal(prepared);
+        void reconcile();
+        return;
+      }
       accountId = userId;
       const { business, branch } = await selection(userId);
       if (!branch) {
@@ -207,6 +237,7 @@
       if (waiting) register = undefined;
       else if (local?.pendingCount) await useLocal(local);
       else await refresh();
+      void reconcile();
     } catch (e) {
       if (e instanceof TypeError) return offline();
       error = 'No se pudo consultar la caja. Revisa tu sesión y la conexión.';
@@ -298,7 +329,7 @@
   }
 </script>
 
-<svelte:window ononline={() => { online = true; if (!local?.pendingCount && !pending) void load(); }}
+<svelte:window ononline={() => { online = true; if (local?.pendingCount) void reconcile(); else if (!pending) void load(); }}
   onoffline={offline} onfocus={validate} onstorage={validate} />
 <svelte:head><title>Caja · Kantu</title></svelte:head>
 
@@ -320,6 +351,12 @@
       </button>
     {/if}
   </div>
+  {#if local?.review}
+    <p role="alert">Operación en revisión del propietario. Se conservaron los pendientes en este equipo.</p>
+  {:else if syncError && online}
+    <p role="alert">No se pudo sincronizar. Se conservan los datos locales.</p>
+    <button disabled={syncing} onclick={reconcile}>Reintentar sincronización</button>
+  {/if}
   {#if copyError}<p role="alert">{copyError}</p>{/if}
   {#if workingLocal && local}
     <section class="panel fields">

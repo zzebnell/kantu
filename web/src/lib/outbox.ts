@@ -23,12 +23,12 @@ function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('invalid command');
 }
 
-function units(value: string) {
+export function units(value: string) {
   const [whole, fraction = ''] = value.split('.');
   return BigInt(whole + fraction.padEnd(3, '0'));
 }
 
-function quantity(value: bigint) {
+export function quantity(value: bigint) {
   const digits = String(value < 0n ? -value : value).padStart(4, '0');
   return (value < 0n ? '-' : '') + digits.slice(0, -3) + ('.' + digits.slice(-3)).replace(/\.?0+$/, '');
 }
@@ -106,7 +106,7 @@ export async function enqueue(command: Command): Promise<string> {
     try {
       const store = tx.objectStore('snapshot');
       const state = await read<Local>(store.get('current'));
-      check(state && current(state) && state.deviceId === command.deviceId);
+      check(state && !state.review && current(state) && state.deviceId === command.deviceId);
       const sequence = (await read(store.get('sequence')) ?? 0) + 1;
       await project(tx, state, command);
       check(current(state));

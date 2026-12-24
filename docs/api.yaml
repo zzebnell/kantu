@@ -889,6 +889,116 @@ paths:
         '422': {$ref: '#/components/responses/Error'}
         '500': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /sync:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+    post:
+      operationId: sync
+      summary: Concilia comandos ordenados de un dispositivo hasta el primer rechazo.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [commands]
+              properties:
+                commands:
+                  type: array
+                  minItems: 1
+                  maxItems: 50
+                  items: {$ref: '#/components/schemas/SyncCommand'}
+      responses:
+        '200':
+          description: Prefijo procesado. Un rechazo queda en revisión incluso con la sucursal revocada si el dispositivo pertenece a la cuenta.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required: [operationId, state]
+                      properties:
+                        operationId: {type: string, format: uuid}
+                        state: {type: string, enum: [confirmed, review]}
+                        result: {type: object, description: Resultado original de venta o turno.}
+                        reason: {type: string}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  /sync/reviews:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+    get:
+      operationId: syncReviews
+      summary: Lista para el propietario las operaciones en revisión de la sucursal.
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Rechazos por orden de recepción.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [userId, state, command, reason]
+                      properties:
+                        userId: {type: string, format: uuid}
+                        state: {type: string, const: review}
+                        command: {type: object, description: Comando original incluso si el contenido es inválido.}
+                        reason: {type: string}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+  /changes:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+      - {name: after, in: query, required: true, schema: {type: integer, minimum: 0, maximum: 9007199254740991}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+    get:
+      operationId: changes
+      summary: Consulta invalidaciones visibles posteriores al cursor indicado.
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Último cursor entregado o el cursor de entrada si no hay eventos visibles.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next]
+                properties:
+                  next: {type: integer, minimum: 0}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [cursor, kind, operationId]
+                      properties:
+                        cursor: {type: integer, minimum: 1}
+                        kind: {type: string}
+                        operationId: {type: [string, 'null'], format: uuid}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
   /bootstrap:
     parameters:
       - {$ref: '#/components/parameters/Business'}
@@ -1408,6 +1518,19 @@ components:
         saleId: {type: string, format: uuid}
         total: {$ref: '#/components/schemas/Cents'}
         due: {$ref: '#/components/schemas/Cents', description: Saldo al emitir la venta. Incluye pagos pendientes y fiado.}
+    SyncCommand:
+      type: object
+      additionalProperties: false
+      required: [operationId, deviceId, shiftId, sequence, kind, payload]
+      properties:
+        operationId: {type: string, format: uuid}
+        deviceId: {type: string, format: uuid}
+        shiftId: {type: string, format: uuid}
+        sequence: {type: integer, minimum: 1, description: Secuencia creciente del dispositivo.}
+        kind: {type: string, enum: [sale, open, close]}
+        payload:
+          type: object
+          description: Cuerpo de venta o cierre como en caja en línea. Para apertura solo se indica opening en centavos. Solo se verifica efectivo sin conexión.
     ShiftCommand:
       description: Repetir la misma operación devuelve el resultado original incluso tras el cierre. Cambiar sus datos con el mismo operationId genera un conflicto (409).
       type: object

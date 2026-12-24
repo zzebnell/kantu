@@ -68,6 +68,6 @@ Elige un cliente descargado para autorizar fiado si tienes ese permiso. El efect
 
 Espera el comprobante interno antes de entregar la compra. **Reimprimir** usa los precios guardados. Con turno abierto, **Comprobantes locales** permite recuperar recibos pendientes. Si falla el almacenamiento, conserva los datos del sitio, libera espacio en el equipo y vuelve a intentar después de revisar los pendientes.
 
-Cuenta el efectivo y pulsa **Cerrar turno**. El cierre es provisional. Para continuar, indica el nuevo fondo y pulsa **Abrir turno**. Cada operación aumenta el contador de pendientes. En esta entrega la caja sigue trabajando localmente al recuperar la conexión si hay pendientes. Aún falta el envío al servidor. Evita repetir esas operaciones en otra caja.
+Cuenta el efectivo y pulsa **Cerrar turno**. El cierre es provisional. Para continuar, indica el nuevo fondo y pulsa **Abrir turno**. Cada operación aumenta el contador de pendientes. Al recuperar la conexión se envían en orden. Consulta la [guía de conciliación](sincronizacion.md) si aparece un aviso de revisión. Evita repetir esas operaciones en otra caja.
 
 Cerrar la sesión o entrar de nuevo invalida la preparación. La marca local vence a las 12 horas, igual que la sesión. Para recuperar pendientes, vuelve a preparar la misma sucursal con la misma cuenta y equipo. La copia permanece en IndexedDB, separada por cuenta, negocio, sucursal y dispositivo. Las actualizaciones de la aplicación solo retiran recursos antiguos de la interfaz. Protege el perfil del navegador y evita borrar sus datos.

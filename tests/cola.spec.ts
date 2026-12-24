@@ -141,6 +141,8 @@ test('cola', async ({ page, context }) => {
   expect(commands[0].payload.lines[0]).toMatchObject({ qty: '1.5', price: 235 });
   expect(commands[0].payload.customerId).toBe(snapshot.customers[0].contactId);
   expect(receipts[0]).toMatchObject({ saleId: commands[0].operationId, total: 353, due: 253 });
+  // Hold synchronization while exercising unsent recovery across tabs and sessions.
+  await context.route("**/api/v1/sync", route => route.abort());
   const other = await context.newPage();
   await other.goto('/caja');
   await scan(other);

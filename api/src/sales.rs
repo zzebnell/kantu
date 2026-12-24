@@ -32,7 +32,7 @@ pub fn routes() -> Router<PgPool> {
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Sale {
+pub(crate) struct Sale {
     lines: Vec<Line>,
     payments: Vec<Payment>,
     customer_id: Option<Uuid>,
@@ -124,12 +124,31 @@ async fn sell(
     headers: HeaderMap,
     body: Result<Json<Command<Sale>>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Value>), Error> {
-    let mut scope = with_scope(&pool, &headers, true).await?;
+    let scope = with_scope(&pool, &headers, true).await?;
     let Json(cmd) = body.map_err(|_| INVALID)?;
+    Ok((
+        StatusCode::CREATED,
+        Json(apply_sale(scope, cmd, false).await?),
+    ))
+}
+
+pub(crate) async fn apply_sale(
+    mut scope: Scope,
+    cmd: Command<Sale>,
+    offline: bool,
+) -> Result<Value, Error> {
     if let Some(result) = cmd.begin(&mut scope, "sale").await? {
-        return Ok((StatusCode::CREATED, Json(result)));
+        return Ok(result);
     }
     let sale = &cmd.payload;
+    if offline
+        && sale
+            .payments
+            .iter()
+            .any(|p| p.verified != (p.method == "cash"))
+    {
+        return Err(INVALID);
+    }
     let Totals {
         total,
         due,
@@ -179,7 +198,7 @@ async fn sell(
     let result = json!({"saleId":id,"total":total,"due":due});
     cmd.remember(&mut scope, "sale", &result).await?;
     scope.tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(result)))
+    Ok(result)
 }
 
 async fn save_line(scope: &mut Scope, id: Uuid, position: i32, line: &Line) -> Result<(), Error> {
