@@ -3,7 +3,9 @@
   import { onMount } from 'svelte';
   import { http, HttpError, type User } from '#lib/http.ts';
   import { deviceKey, options, selection } from '#lib/scope.ts';
-  import { current, prepare, restore, updateCopy, type Local } from '#lib/local.ts';
+  import { current, prepare, previousCount, restore, updateCopy, type Local } from '#lib/local.ts';
+
+  import { enqueue, pending as commands, uuid7, type Command, type Sale } from '#lib/outbox.ts';
 
   type Register = { shift: { shiftId: string; opening: number; expected: number } | null; canExpense: boolean };
   type Request = {
@@ -19,7 +21,13 @@
   let pending = $state<Request>();
   let busy = $state(false);
   let online = $state(true);
-  let locked = $derived(!online || busy || !!pending);
+  let local = $state.raw<Local>();
+  let waiting = $state(0);
+  let count = $derived((local?.pendingCount ?? waiting) + (pending ? 1 : 0));
+  let workingLocal = $derived(!online || !!local?.pendingCount);
+  let locked = $derived((workingLocal && !local) || busy || !!pending);
+  let receipts = $state<string[]>([]);
+  let channel: BroadcastChannel | undefined;
   let saleId = $state('');
   let opening = $state('');
   let amount = $state('');
@@ -29,7 +37,6 @@
   let error = $state('');
   let message = $state('');
 
-  let local = $state.raw<Local>();
   let query = $state('');
   const connect = 'Conéctate para iniciar sesión y preparar esta caja.';
   let stock = $derived(new Map(local?.stock.map(item => [item.variantId, item.onHand])));
@@ -80,6 +87,8 @@
       await prepare(deviceId);
       local = await restore();
       if (!local) throw new Error();
+      waiting = 0;
+      if (local.pendingCount) await useLocal(local);
     } catch {
       copyError = 'No se pudo preparar la caja. Abre un turno en línea y revisa el almacenamiento del equipo.';
     } finally {
@@ -90,9 +99,59 @@
   function validate() {
     if (local && !current(local)) {
       local = undefined;
+      receipts = [];
       locationName = query = message = saleId = '';
       register = undefined;
       error = connect;
+    }
+  }
+
+  async function useLocal(saved: Local) {
+    if (!current(saved) || (deviceId && saved.deviceId !== deviceId)) return;
+    if (register?.shift?.shiftId !== saved.shift?.shiftId) saleId = '';
+    local = saved;
+    deviceId = saved.deviceId;
+    accountId = saved.userId;
+    locationName = saved.locationName;
+    scope = options(saved.businessId, saved.branchId);
+    register = { shift: saved.shift, canExpense: false };
+    if (saved.pendingCount) {
+      const sales = (await commands()).filter(c => c.kind === 'sale');
+      if (current(saved)) receipts = sales.map(c => c.operationId);
+    }
+  }
+
+  async function reloadLocal() {
+    const saved = await restore();
+    if (!saved || saved.deviceId !== deviceId) throw new Error();
+    await useLocal(saved);
+  }
+
+  async function save(command: Command) {
+    busy = true;
+    error = message = '';
+    let committed = false;
+    try {
+      await enqueue(command);
+      committed = true;
+      channel?.postMessage(deviceId);
+      await reloadLocal();
+      if (!local || !current(local)) return;
+      if (command.kind === 'sale') {
+        saleId = command.operationId;
+        message = 'Venta guardada en este equipo.';
+      } else {
+        saleId = opening = counted = explanation = '';
+        message = command.kind === 'open' ? 'Turno abierto.' : 'Cierre provisional guardado.';
+      }
+    } catch {
+      if (committed) {
+        register = undefined;
+        error = 'Operación guardada. Recarga para consultar el resultado.';
+      } else error = 'No se pudo guardar. Revisa el almacenamiento, el turno y los permisos de esta caja.';
+    } finally {
+      busy = false;
+      validate();
     }
   }
 
@@ -102,12 +161,14 @@
     const saved = await restore().catch(() => undefined);
     if (online) return;
     local = !register || saved?.deviceId === deviceId ? saved : undefined;
-    if (local) locationName = local.locationName;
+    if (local && !pending) await useLocal(local);
     else if (!register) error = connect;
   }
 
-  function sell(payload: object) {
+  function sell(payload: Sale) {
     if (locked || !register?.shift) return;
+    if (workingLocal) return void save({ kind: 'sale', payload, sequence: 0,
+      operationId: uuid7(), deviceId, shiftId: register.shift.shiftId });
     pending = { path: '/sales', data: {
       operationId: crypto.randomUUID(), deviceId, shiftId: register.shift.shiftId, payload
     } };
@@ -138,9 +199,14 @@
         localStorage.setItem(key, id);
         return id;
       });
-      await refresh();
       const saved = await restore().catch(() => undefined);
       local = saved?.deviceId === deviceId ? saved : undefined;
+      waiting = local ? 0 : await previousCount({
+        userId, deviceId, businessId: business.businessId, branchId: branch.branchId
+      });
+      if (waiting) register = undefined;
+      else if (local?.pendingCount) await useLocal(local);
+      else await refresh();
     } catch (e) {
       if (e instanceof TypeError) return offline();
       error = 'No se pudo consultar la caja. Revisa tu sesión y la conexión.';
@@ -152,7 +218,11 @@
     if (online) void load();
     else void offline();
     const timer = setInterval(validate, 1000);
-    return () => clearInterval(timer);
+    channel = new BroadcastChannel('kantu.outbox');
+    channel.onmessage = e => {
+      if (deviceId === e.data && !pending) void reloadLocal().catch(validate);
+    };
+    return () => { clearInterval(timer); channel?.close(); };
   });
 
   function submit(event: SubmitEvent, path: Request['path'], value: string) {
@@ -161,6 +231,14 @@
     const n = cents(value);
     if (!Number.isSafeInteger(n) || (path === '/expenses' && !n)) {
       error = 'Revisa el importe. Usa hasta dos decimales y un egreso mayor que cero.';
+      return;
+    }
+    if (workingLocal) {
+      const base = { deviceId, sequence: 0, operationId: uuid7() };
+      if (path === '/shifts') void save({ ...base, kind: 'open', shiftId: uuid7(), payload: { opening: n } });
+      else if (path === '/shifts/close' && register?.shift) {
+        void save({ ...base, kind: 'close', shiftId: register.shift.shiftId, payload: { counted: n, reason: explanation } });
+      }
       return;
     }
     const data = path === '/shifts'
@@ -220,22 +298,22 @@
   }
 </script>
 
-<svelte:window ononline={() => { online = true; if (!register && !pending) void load(); }}
+<svelte:window ononline={() => { online = true; if (!local?.pendingCount && !pending) void load(); }}
   onoffline={offline} onfocus={validate} onstorage={validate} />
 <svelte:head><title>Caja · Kantu</title></svelte:head>
 
 <main class="settings">
   <header>
     <h1>Caja</h1>
-    {#if online && !pending}<a class="button secondary" href="/deudas">Deudas</a>{/if}
-    {#if online && !pending && register?.canExpense}<a class="button secondary" href={saleId ? "/ventas?id=" + saleId : "/ventas"}>Devoluciones</a>{/if}
+    {#if !workingLocal && !pending && !waiting}<a class="button secondary" href="/deudas">Deudas</a>{/if}
+    {#if !workingLocal && !pending && register?.canExpense}<a class="button secondary" href={saleId ? "/ventas?id=" + saleId : "/ventas"}>Devoluciones</a>{/if}
   </header>
   <div class="connection">
     <div>
       {#if online}<a href="/negocios">{locationName || 'Mis negocios'}</a>{:else}{locationName}{/if}
-      <p aria-live="polite">{online ? 'En línea' : 'Sin conexión'} · {pending ? '1 pendiente' : '0 pendientes'}</p>
+      <p aria-live="polite">{online ? 'En línea' : 'Sin conexión'} · {count} {count === 1 ? 'pendiente' : 'pendientes'}</p>
     </div>
-    {#if online && register}
+    {#if !workingLocal && (register || waiting)}
       {#if local}<span aria-live="polite">Caja preparada</span>{/if}
       <button class="secondary" disabled={locked || updating} onclick={download}>
         {local ? 'Actualizar copia' : 'Preparar sin conexión'}
@@ -243,10 +321,21 @@
     {/if}
   </div>
   {#if copyError}<p role="alert">{copyError}</p>{/if}
-  {#if !online && local}
+  {#if workingLocal && local}
     <section class="panel fields">
-      <h2>{register ? 'Consulta local' : local.shift ? 'Turno abierto' : 'Sin turno abierto'}</h2>
-      <p>Consulta de la última copia. {!register && local.shift ? 'Efectivo esperado ' + money(local.shift.expected) : ''}</p>
+      <h2>Consulta local</h2>
+      <p>Los abonos y la verificación de pagos requieren conexión.</p>
+      {#if local.pendingCount}
+        <p>Operaciones guardadas en este equipo. Sincronización pendiente.</p>
+        {#if register?.shift && receipts.length && !saleId}
+          <label>Comprobantes locales
+            <select disabled={locked} bind:value={saleId}>
+              <option value="">Selecciona una venta</option>
+              {#each receipts as id}<option value={id}>{id}</option>{/each}
+            </select>
+          </label>
+        {/if}
+      {/if}
       <label>Buscar producto o cliente
         <input type="search" bind:value={query} placeholder="Nombre, SKU, código o teléfono" />
       </label>
@@ -272,19 +361,21 @@
     {/if}
     <button disabled={!online} onclick={send}>Reintentar</button>
   {/if}
-  {#if !online && !register}
+  {#if waiting}
+    <p>Hay operaciones pendientes. Vuelve a preparar esta caja para continuar.</p>
+  {:else if !online && !register}
     {#if !local && !error}<p>Consultando copia…</p>{/if}
   {:else if register}
     {#if register.shift}
       <section class="panel balance">
         <div><h2>Turno abierto</h2><p>Fondo inicial {money(register.shift.opening)}</p></div>
-        <div>Efectivo esperado<strong>{money(register.shift.expected)}</strong></div>
+        <div>Efectivo esperado <strong>{money(register.shift.expected)}</strong></div>
       </section>
       {#key register.shift.shiftId}
-        <Cart {scope} {locationName} admin={register.canExpense} {locked} {sell} bind:saleId />
+        <Cart local={workingLocal ? local : undefined} {scope} {locationName} admin={register.canExpense} {locked} {sell} bind:saleId />
       {/key}
       <div class="columns">
-        {#if register.canExpense}
+        {#if !workingLocal && register.canExpense}
           <form class="panel" onsubmit={e => submit(e, '/expenses', amount)}>
             <h2>Egreso</h2>
             <label>Importe (Bs)<input inputmode="decimal" required bind:value={amount} disabled={locked} /></label>

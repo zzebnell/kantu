@@ -40,7 +40,7 @@ En la primera devolución se cancelan Bs 40 de deuda y se entregan Bs 10 al clie
 
 ## Si se corta la conexión
 
-Esta entrega requiere conexión para confirmar operaciones. Si aparece **Reintentar**, conserva los datos del navegador y usa esa opción desde el mismo equipo y cuenta. Si caducó la sesión, recupérala primero. Evita crear una segunda operación o entregar dinero dos veces.
+Si la caja ya está preparada, puedes cobrar sin conexión y cambiar de turno. Si aparece **Reintentar**, conserva los datos del navegador y usa esa opción desde el mismo equipo y cuenta. Si caducó la sesión, recupérala primero. Evita crear una segunda operación o entregar dinero dos veces.
 
 ## Arqueo
 
@@ -48,7 +48,7 @@ Registra los egresos con su motivo como administrador. Cuenta el efectivo físic
 
 El efectivo esperado suma fondo inicial, ventas y abonos en efectivo, y descuenta egresos y reembolsos en efectivo.
 
-## Preparar la consulta sin conexión
+## Preparar la caja sin conexión
 
 Usa un equipo de confianza y una conexión segura. Para probar en localhost, inicia la API con la migración 012 aplicada y ejecuta desde la raíz
 
@@ -60,6 +60,14 @@ npm run preview -w web
 1. Inicia sesión, selecciona el negocio y la sucursal y abre un turno en **Caja** para registrar este equipo.
 2. Pulsa **Preparar sin conexión** y espera **Caja preparada**. Repite la preparación para cada sucursal que necesites en esta sesión. Puedes instalar Kantu desde el menú del navegador.
 3. Usa **Actualizar copia** después de cambiar el catálogo o los clientes. La consulta muestra los datos de la última descarga, que pueden diferir del saldo actual.
-4. Sin red, abre la aplicación o vuelve a cargar `/caja`. Busca por nombre, SKU, código de barras o teléfono. Esta entrega permite consultar la copia. Los cobros y los cambios de turno todavía requieren conexión.
+4. Sin red, abre la aplicación o vuelve a cargar `/caja`. Busca por nombre, SKU, código de barras o teléfono. Para agregar artículos usa **Buscar o escanear** y pulsa Enter.
 
-Cerrar la sesión o entrar de nuevo invalida la preparación. La marca local vence a las 12 horas, igual que la sesión. La copia permanece en IndexedDB, separada por cuenta, negocio, sucursal y dispositivo. Las actualizaciones de la aplicación solo retiran recursos antiguos de la interfaz. Protege el perfil del navegador y evita borrar sus datos.
+## Venta local y cierre provisional
+
+Elige un cliente descargado para autorizar fiado si tienes ese permiso. El efectivo se suma al cajón. QR, tarjeta y transferencia quedan pendientes de verificación y siguen por cobrar. La administración, los egresos, las devoluciones y los abonos a deudas anteriores requieren conexión.
+
+Espera el comprobante interno antes de entregar la compra. **Reimprimir** usa los precios guardados. Con turno abierto, **Comprobantes locales** permite recuperar recibos pendientes. Si falla el almacenamiento, conserva los datos del sitio, libera espacio en el equipo y vuelve a intentar después de revisar los pendientes.
+
+Cuenta el efectivo y pulsa **Cerrar turno**. El cierre es provisional. Para continuar, indica el nuevo fondo y pulsa **Abrir turno**. Cada operación aumenta el contador de pendientes. En esta entrega la caja sigue trabajando localmente al recuperar la conexión si hay pendientes. Aún falta el envío al servidor. Evita repetir esas operaciones en otra caja.
+
+Cerrar la sesión o entrar de nuevo invalida la preparación. La marca local vence a las 12 horas, igual que la sesión. Para recuperar pendientes, vuelve a preparar la misma sucursal con la misma cuenta y equipo. La copia permanece en IndexedDB, separada por cuenta, negocio, sucursal y dispositivo. Las actualizaciones de la aplicación solo retiran recursos antiguos de la interfaz. Protege el perfil del navegador y evita borrar sus datos.

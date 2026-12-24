@@ -17,21 +17,19 @@
   import { http } from '#lib/http.ts';
   import type { options } from '#lib/scope.ts';
 
+  import { lineTotal, receiptFor, type Receipt, type Sale } from '#lib/outbox.ts';
+  import type { Local } from '#lib/local.ts';
+
   type Variant = {
-    variantId: string; name: string; sku: string; barcode?: string; price: number; channels: string[];
+    variantId: string; name: string; sku: string; barcode?: string | null; price: number; channels?: string[];
   };
   type Page = { items: Variant[]; next?: string };
   type Line = Variant & { qty: string; stock?: string };
   const methods = { cash: 'Efectivo', qr: 'QR', card: 'Tarjeta', transfer: 'Transferencia' };
   type Method = keyof typeof methods;
-  type Payment = { method: Method; amount: number; verified: boolean };
-  type Receipt = {
-    saleId: string; createdAt: string; lines: (Line & { total: number })[];
-    payments: Payment[]; total: number; due: number;
-  };
-  let { scope, locationName, admin, locked, sell, saleId = $bindable() }: {
+  let { scope, local, locationName, admin, locked, sell, saleId = $bindable() }: {
     scope: ReturnType<typeof options>; locationName: string; admin: boolean; locked: boolean;
-    sell: (payload: object) => void; saleId: string;
+    local?: Local; sell: (payload: Sale) => void; saleId: string;
   } = $props();
 
   let search = $state<HTMLInputElement>();
@@ -52,20 +50,13 @@
   let disabled = $derived(locked || busy);
   let qrPath = $derived('/branches/' + scope.headers['X-Branch-Id'] + '/qr');
 
-  function lineTotal({ qty, price }: Line) {
-    if (!/^\d{1,15}([.,]\d{1,3})?$/.test(qty)) return NaN;
-    const [whole, fraction = ''] = qty.split(/[.,]/);
-    const units = BigInt(whole + fraction.padEnd(3, '0'));
-    return units ? Number((units * BigInt(price) + 500n) / 1000n) : NaN;
-  }
-
   let total = $derived(lines.reduce((sum, line) => sum + lineTotal(line), 0));
   const keys = Object.keys(methods) as Method[];
   let payments = $derived(keys.filter(key => amounts[key]).map(method => ({
-    method, amount: cents(amounts[method]), verified: verified[method]
+    method, amount: cents(amounts[method]), verified: local ? method === 'cash' : verified[method]
   })));
   let remainder = $derived(total - payments.reduce((sum, p) => sum + p.amount, 0));
-  let canCredit = $derived(admin && !!customerId && Number.isSafeInteger(remainder) && remainder > 0);
+  let canCredit = $derived((local ? local.permissions.canCredit : admin) && !!customerId && Number.isSafeInteger(remainder) && remainder > 0);
   let valid = $derived(lines.length > 0 && Number.isSafeInteger(total) &&
     (remainder === 0 || (canCredit && authorizeCredit)) &&
     payments.every(p => Number.isSafeInteger(p.amount) && p.amount > 0));
@@ -89,7 +80,8 @@
     } else {
       lines.push({ ...item, qty: '1' });
       const line = lines[lines.length - 1];
-      void http<{ available: string }>('/stock/' + item.variantId, undefined, scope)
+      if (local) line.stock = local.stock.find(s => s.variantId === item.variantId)?.onHand;
+      else void http<{ available: string }>('/stock/' + item.variantId, undefined, scope)
         .then(result => line.stock = result.available).catch(() => {});
     }
     matches = [];
@@ -107,14 +99,19 @@
       const q = query.trim();
       const found: Variant[] = [];
       let cursor = '';
-      do {
+      if (local) {
+        const term = q.toLowerCase();
+        for (const item of local.variants) {
+          if ([item.barcode, item.sku, item.name].some(v => v?.toLowerCase().includes(term))) found.push(item);
+        }
+      } else do {
         const page = await http<Page>('/variants?' + new URLSearchParams({ q, cursor }), undefined, scope);
-        found.push(...page.items.filter(item => item.channels.includes('pos')));
+        found.push(...page.items.filter(item => item.channels?.includes('pos')));
         cursor = page.next ?? '';
       } while (cursor);
       const exact = found.filter(item => item.barcode === q || item.sku === q);
       if (q && exact.length === 1) await add(exact[0]);
-      else if (found.length) matches = exact.length ? exact : found;
+      else if (found.length) matches = exact.length ? exact : local ? found.slice(0, 20) : found;
       else error = 'No hay coincidencias para caja. Revisa el código o el nombre.';
     } catch {
       error = 'No se pudo buscar. Revisa la conexión.';
@@ -126,7 +123,7 @@
   }
 
   async function configure() {
-    if (!files?.length || disabled) return;
+    if (local || !files?.length || disabled) return;
     busy = true;
     edit();
     try {
@@ -155,6 +152,7 @@
   }
 
   onMount(() => {
+    if (local) return;
     void http<{ items: typeof customers }>('/contacts?kind=customer', undefined, scope)
       .then(data => customers = data.items).catch(() => error = 'No se pudieron consultar los clientes.');
     void http<{ photoId: string }>(qrPath, undefined, scope)
@@ -165,7 +163,7 @@
     if (!valid || disabled) return;
     sell({
       lines: lines.map(({ variantId, qty, price }) => ({ variantId, qty: qty.replace(',', '.'), price })),
-      customerId: customerId || undefined, payments
+      customerId: customerId || undefined, payments: $state.snapshot(payments)
     });
   }
 
@@ -175,7 +173,7 @@
     const current = () => request === generation && saleId === id;
     error = '';
     try {
-      const data = await http<Receipt>('/sales/' + id, undefined, scope);
+      const data = local ? await receiptFor(local, id) : await http<Receipt>('/sales/' + id, undefined, scope);
       if (!current()) return;
       receipt = data;
       await tick();
@@ -207,6 +205,7 @@
     <h2>Comprobante interno</h2>
     <strong>{locationName}</strong>
     <p>Venta {saleId}</p>
+    {#if local}<p>Pendiente de sincronización</p>{/if}
     {#if receipt?.saleId === saleId}
       <p>{new Date(receipt.createdAt).toLocaleString('es-BO', { timeZone: 'America/La_Paz' })}</p>
       {#each receipt.lines as line}
@@ -273,7 +272,7 @@
         <label>Cliente
           <select disabled={disabled} bind:value={customerId} onchange={edit}>
             <option value="">Sin identificar</option>
-            {#each customers as customer}
+            {#each local?.customers ?? customers as customer}
               <option value={customer.contactId}>{customer.name}{customer.phone ? ' · ' + customer.phone : ''}</option>
             {/each}
           </select>
@@ -286,14 +285,14 @@
           {/each}
         </div>
         {#if amounts.qr}
-          {#if photoId}
+          {#if photoId && !local}
             {#key photoId}<img alt="QR de la sucursal" {@attach node => qrImage(node, photoId)} />{/key}
           {:else}
             <p>No hay un QR disponible para esta sucursal.</p>
           {/if}
         {/if}
         {#each keys as key}
-          {#if key !== 'cash' && amounts[key]}
+          {#if !local && key !== 'cash' && amounts[key]}
             <label class="check"><input type="checkbox" disabled={disabled} bind:checked={verified[key]} />{checks[key]}</label>
           {/if}
         {/each}
@@ -309,13 +308,13 @@
           </label>
         {:else if remainder}
           <p>{remainder > 0 ? 'Falta asignar' : 'Exceso'} {money(Math.abs(remainder))}</p>
-          {#if admin && remainder > 0}<p>Selecciona un cliente para autorizar fiado.</p>{/if}
+          {#if (local ? local.permissions.canCredit : admin) && remainder > 0}<p>Selecciona un cliente para autorizar fiado.</p>{/if}
         {/if}
         <button disabled={disabled || !valid} onclick={confirm}>Confirmar venta</button>
       {:else}
         <p>Agrega productos para registrar el cobro.</p>
       {/if}
-      {#if admin}
+      {#if admin && !local}
         <details>
           <summary>Configurar QR de la sucursal</summary>
           <form onsubmit={e => { e.preventDefault(); void configure(); }}>
