@@ -101,22 +101,23 @@
 
   async function save(archive = false) {
     if (!scope) return;
-    let photoId: string | undefined;
-    if (!archive && files?.length) {
-      const form = new FormData();
-      form.append('file', files[0]);
-      photoId = (await http<{ photoId: string }>('/media', form, scope)).photoId;
-    }
     const data = archive ? { archived: true } : {
-      name, category, photoId,
+      name, category,
       variants: variants.map(v => ({
         variantId: v.variantId, sku: v.sku, barcode: v.barcode.trim() || undefined,
         price: cents(v.price), cost: cents(v.cost),
         channels: [...(v.pos ? ['pos'] : []), ...(v.web ? ['web'] : [])]
       }))
     };
-    if (selected) await http('/products/' + selected.productId, data, { ...scope, method: 'PATCH' });
-    else await http('/products', data, scope);
+    let photoId: string | undefined;
+    if (!archive && files?.length) {
+      const form = new FormData();
+      form.append('file', files[0]);
+      photoId = (await http<{ photoId: string }>('/media', form, scope)).photoId;
+    }
+    const payload = { ...data, photoId };
+    if (selected) await http('/products/' + selected.productId, payload, { ...scope, method: 'PATCH' });
+    else await http('/products', payload, scope);
     editing = false;
     message = archive ? 'Producto archivado.' : 'Producto guardado.';
     query = filter = '';
@@ -139,14 +140,14 @@
   {#if editing}
     <form class="panel" onsubmit={e => { e.preventDefault(); run(() => save()); }}>
       <div class="pair">
-        <label>Nombre<input bind:this={firstField} required maxlength="120" bind:value={name} /></label>
-        <label>Categoría<input required maxlength="120" bind:value={category} /></label>
+        <label>Nombre<input disabled={busy} bind:this={firstField} required maxlength="120" bind:value={name} /></label>
+        <label>Categoría<input disabled={busy} required maxlength="120" bind:value={category} /></label>
       </div>
       <label>Foto opcional · PNG o JPEG hasta 2 MiB
-        <input type="file" accept="image/png,image/jpeg" bind:files />
+        <input disabled={busy} type="file" accept="image/png,image/jpeg" bind:files />
       </label>
       {#each variants as v, i}
-        <fieldset>
+        <fieldset disabled={busy}>
           <legend>{selected ? 'Variante ' + selected.sku : 'Variante ' + (i + 1)}</legend>
           <div class="pair">
             <label>SKU<input required maxlength="120" bind:value={v.sku} /></label>
@@ -161,7 +162,7 @@
           </div>
         </fieldset>
       {/each}
-      {#if !selected}<button type="button" class="secondary" onclick={() => variants.push(draft())}>Añadir variante</button>{/if}
+      {#if !selected}<button disabled={busy} type="button" class="secondary" onclick={() => variants.push(draft())}>Añadir variante</button>{/if}
       <div class="row">
         <button disabled={busy}>Guardar</button>
         <button disabled={busy} type="button" class="secondary" onclick={() => editing = false}>Cancelar</button>

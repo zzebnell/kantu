@@ -74,7 +74,27 @@ test('catalogo', async ({ api, page }) => {
   await page.getByLabel('Precio').fill('12,30');
   await page.getByLabel('Costo').fill('4');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+  await page.getByLabel('Foto opcional').setInputFiles(photo);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/v1/media', async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
+  const upload = page.waitForRequest('**/api/v1/media');
   await page.getByRole('button', { name: 'Guardar' }).click();
+  await upload;
+  try {
+    expect.soft(await page.getByLabel('Precio').isDisabled()).toBe(true);
+    expect.soft(await page.getByLabel('Costo').isDisabled()).toBe(true);
+    // Simula eventos pendientes incluso si se bloqueó la edición durante la carga.
+    for (const [label, value] of [['Precio', ''], ['Costo', '1,239']]) {
+      await page.getByLabel(label).evaluate((input: HTMLInputElement, value) => {
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }, value);
+    }
+  } finally { release(); }
   await expect(page.getByText('Café', { exact: true })).toBeVisible();
   expect(await search('CAF')).toMatchObject([{ price: 1230, cost: 400 }]);
 
