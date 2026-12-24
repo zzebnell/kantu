@@ -1,6 +1,6 @@
 import { activeLocation, complete, current, database, read, type Local } from '#lib/local.ts';
 
-type Line = { variantId: string; qty: string; price: number };
+type Line = { quotaId?: string; variantId: string; qty: string; price: number };
 type Payment = { method: 'cash' | 'qr' | 'card' | 'transfer'; amount: number; verified: boolean };
 export type Sale = { lines: Line[]; payments: Payment[]; customerId?: string };
 export type Command = { operationId: string; deviceId: string; shiftId: string; sequence: number } & (
@@ -68,6 +68,11 @@ async function project(tx: IDBTransaction, state: Local, cmd: Command) {
     const stock = balances.get(line.variantId);
     const total = lineTotal(line);
     check(stock && item?.price === line.price && money(total));
+    if (stock.mode === 'strict') {
+      if (!stock.quotaId || units(stock.remaining) < units(line.qty)) throw new Error('quota');
+      stock.remaining = quantity(units(stock.remaining) - units(line.qty));
+      line.quotaId = stock.quotaId;
+    }
     stock.onHand = quantity(units(stock.onHand) - units(line.qty));
     return { ...line, name: item.name, sku: item.sku, total };
   }));
@@ -106,7 +111,7 @@ export async function enqueue(command: Command): Promise<string> {
     try {
       const store = tx.objectStore('snapshot');
       const state = await read<Local>(store.get('current'));
-      check(state && !state.review && current(state) && state.deviceId === command.deviceId);
+      check(state && !state.lost && !state.review && current(state) && state.deviceId === command.deviceId);
       const sequence = (await read(store.get('sequence')) ?? 0) + 1;
       await project(tx, state, command);
       check(current(state));

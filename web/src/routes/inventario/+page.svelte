@@ -8,6 +8,30 @@
   type Results = { items: Variant[]; next?: string; canEdit: boolean };
   type Supplier = { contactId: string; name: string; phone?: string };
   type Balance = { onHand: string; available: string };
+  type Policies = {
+    policies: { variantId: string | null; mode: 'strict' | 'optimistic' }[];
+    devices: { deviceId: string; active: boolean }[];
+    items: { deviceId: string; variantId: string; quotaId: string; remaining: string }[];
+    alerts: { saleId: string; balance: string }[];
+    lost: { deviceId: string; reason: string; at: string }[];
+  };
+  let policies = $state<Policies>();
+  let deviceId = $state('');
+  let units = $state('');
+  let loss = $state('');
+  let global = $derived(policies?.policies.find(p => !p.variantId)?.mode ?? 'optimistic');
+  let effective = $derived(policies?.policies.find(p => p.variantId === variantId)?.mode ?? global);
+
+  function manage(path: string, data: object = {}) {
+    run(async () => {
+      if (!scope) return;
+      await http(path, data, { ...scope, method: path === '/policy' ? 'PUT' : 'POST' });
+      deviceId = loss = units = '';
+      await selectVariant(variantId);
+      message = 'Inventario actualizado.';
+    });
+  }
+
   const origins = {
     purchase: 'Compra', adjustment: 'Ajuste', transfer: 'Traspaso',
     sale: 'Venta', return: 'Devolución', void: 'Anulación'
@@ -55,6 +79,9 @@
         suppliers = movements = [];
         active = undefined;
         error = 'Revisa tu sesión y el acceso a la sucursal.';
+      } else if (e instanceof HttpError && e.status === 409) {
+        error = e.code === 'insufficient_stock' ? 'Saldo insuficiente. Revisa la política y los cupos reservados.'
+          : 'Sincroniza y pausa las copias en Caja. Libera los cupos antes de cambiar la política.';
       } else if (e instanceof HttpError && e.status === 422) {
         error = 'Revisa la cantidad, el costo o el motivo. La cantidad debe ser distinta de cero.';
       } else {
@@ -68,10 +95,16 @@
     qty = cost = reason = '';
     balance = undefined;
     movements = [];
+    policies = undefined;
     if (!id || !scope) return;
     const path = '/stock/' + id;
     balance = await http<Balance>(path, undefined, scope);
     if (results?.canEdit) {
+      try {
+        policies = await http<Policies>('/quotas', undefined, scope);
+      } catch (e) {
+        if (!(e instanceof HttpError && e.status === 403)) throw e;
+      }
       movements = (await http<{ items: Movement[] }>(path + '/movements', undefined, scope)).items;
     }
   }
@@ -179,6 +212,62 @@
   {#if message}<p role="status">{message}</p>{/if}
   {#if error}<p role="alert">{error} <a href="/negocios">Mis negocios</a></p>{/if}
   {#if balance && results?.canEdit}
+    {#if policies}
+      {#each policies.alerts.slice(0, 5) as alert}
+        <p>Faltante al vender · Saldo {alert.balance.replace('.', ',')} · <a href={'/ventas?id=' + alert.saleId}>Revisar venta</a></p>
+      {/each}
+      <details class="panel">
+        <summary>Política y cupos sin conexión</summary>
+        <fieldset disabled={locked}>
+          <legend>El modo estricto reserva unidades por equipo. El optimista permite faltantes.</legend>
+          {#each [false, true] as single}
+            <p>{single ? 'Variante seleccionada' : 'Todo el negocio'}</p>
+            <div class="actions">
+              {#each ['optimistic','strict'] as value}
+                <button class="secondary" aria-pressed={(single ? effective : global) === value}
+                  onclick={() => manage('/policy', { mode: value, variantId: single ? variantId : undefined })}>
+                  {value === 'strict' ? 'Estricto' : 'Optimista'}
+                  {(single ? effective : global) === value ? '✓' : ''}
+                </button>
+              {/each}
+            </div>
+          {/each}
+          <p>Antes de cambiar la política, sincroniza y pausa todas las copias en Caja y libera los cupos.</p>
+          {#each policies.items.filter(q => q.variantId === variantId) as item}
+            <article>
+              <p>{item.deviceId} · Saldo reservado {item.remaining.replace('.', ',')}</p>
+              <button class="secondary" onclick={() => manage('/quotas/' + item.quotaId + '/release')}>Liberar cupo</button>
+            </article>
+          {/each}
+          <label>Equipo de caja
+            <select bind:value={deviceId}>
+              <option value="">Selecciona un equipo</option>
+              {#each policies.devices as device}
+                <option value={device.deviceId}>{device.deviceId} · {device.active ? 'Por conciliar' : 'Sin copia activa'}</option>
+              {/each}
+            </select>
+          </label>
+          {#if deviceId}
+            {#if effective === 'strict'}
+              <label>Unidades para reservar<input inputmode="decimal" bind:value={units} /></label>
+              <button disabled={!units} onclick={() => manage('/quotas', { variantId, deviceId, qty: units.replace(',', '.') })}>Asignar cupo</button>
+            {/if}
+            <details>
+              <summary>Equipo perdido</summary>
+              <p>Esta acción es permanente. Libera todos los cupos del equipo y envía a revisión sus operaciones tardías.</p>
+              <label>Explica la pérdida<input maxlength="500" bind:value={loss} /></label>
+              <button disabled={!loss.trim()} onclick={() => {
+                if (confirm('¿Bloquear el equipo ' + deviceId + ' y recuperar todos sus cupos?'))
+                  manage('/copies/' + deviceId + '/recover', { reason: loss });
+              }}>Bloquear y recuperar cupos</button>
+            </details>
+          {/if}
+          {#each policies.lost as item}
+            <article>Equipo perdido · {item.deviceId} · {date.format(new Date(item.at))} · {item.reason}</article>
+          {/each}
+        </fieldset>
+      </details>
+    {/if}
     <div class="columns">
       <form class="panel" onsubmit={event => { event.preventDefault(); save(); }}>
         <h2>Nuevo movimiento</h2>
@@ -248,6 +337,9 @@
 </main>
 
 <style>
+  fieldset { min-width: 0; border: 0; padding: .75rem 0; display: grid; gap: .75rem; grid-template-columns: minmax(0,1fr); }
+  summary { cursor: pointer; padding: .6rem 0; font-weight: 700; }
+  select { max-width: 100%; }
   .fields { margin-top: 1.5rem; }
   .search { grid-template-columns: minmax(0,1fr) auto; align-items: end; }
   .stats, .actions, header { display: flex; flex-wrap: wrap; gap: .65rem; }

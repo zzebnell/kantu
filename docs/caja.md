@@ -50,7 +50,7 @@ El efectivo esperado suma fondo inicial, ventas y abonos en efectivo, y descuent
 
 ## Preparar la caja sin conexión
 
-Usa un equipo de confianza y una conexión segura. Para probar en localhost, inicia la API con la migración 012 aplicada y ejecuta desde la raíz
+Usa un equipo de confianza y una conexión segura. Para probar en localhost, inicia la API con todas las migraciones aplicadas y ejecuta desde la raíz
 
 ```sh
 npm run build -w web
@@ -71,3 +71,16 @@ Espera el comprobante interno antes de entregar la compra. **Reimprimir** usa lo
 Cuenta el efectivo y pulsa **Cerrar turno**. El cierre es provisional. Para continuar, indica el nuevo fondo y pulsa **Abrir turno**. Cada operación aumenta el contador de pendientes. Al recuperar la conexión se envían en orden. Consulta la [guía de conciliación](sincronizacion.md) si aparece un aviso de revisión. Evita repetir esas operaciones en otra caja.
 
 Cerrar la sesión o entrar de nuevo invalida la preparación. La marca local vence a las 12 horas, igual que la sesión. Para recuperar pendientes, vuelve a preparar la misma sucursal con la misma cuenta y equipo. La copia permanece en IndexedDB, separada por cuenta, negocio, sucursal y dispositivo. Las actualizaciones de la aplicación solo retiran recursos antiguos de la interfaz. Protege el perfil del navegador y evita borrar sus datos.
+
+## Cupos y faltantes
+
+En **Inventario → Política y cupos sin conexión**, el propietario elige la política general del negocio o fija una excepción para la variante seleccionada. La excepción se conserva al modificar la política general.
+
+- **Optimista** es la opción inicial. Si la venta deja saldo negativo, se conserva y aparece una alerta en Inventario. Consulta el comprobante y contrasta el faltante con el historial y las entregas pendientes. Se muestran las cinco ventas con faltantes más recientes de la sucursal. La alerta refleja el saldo en el momento de vender.
+- **Estricto** exige cupo para vender sin red. Abre el primer turno en línea y localiza el identificador de equipo en Caja. El propietario selecciona la variante y el equipo de esa sucursal en Inventario, indica unidades y pulsa **Asignar cupo**. Prepara la caja o actualiza su copia antes de desconectarla. Sin red, el disponible de esa variante es el cupo restante. Con conexión y sin pendientes, la venta usa únicamente unidades libres, incluso en la caja que tiene el cupo.
+
+Para devolver unidades, conecta el equipo original, espera cero pendientes y pulsa **Pausar copia**. Comprueba el aviso **Copia pausada**. En Inventario, el propietario puede **Liberar cupo** y asignar otro. Para cambiar la política, pausa las copias en todas las sucursales y libera los cupos afectados. Prepara nuevamente cada caja antes de vender sin conexión.
+
+Al actualizar desde una versión anterior, cada equipo registrado figura por conciliar, incluso si solo vendía en línea. En el perfil y la cuenta originales, pulsa **Preparar sin conexión** o **Actualizar copia**, espera la sincronización y pausa la copia. Si falla la pausa, repite esta secuencia. Conserva los datos locales.
+
+Solo si perdiste el equipo o su perfil, selecciona el identificador en Inventario, abre **Equipo perdido**, explica la pérdida y confirma el bloqueo. Es permanente y devuelve todos sus cupos. Queda registrado quién lo hizo, cuándo y por qué. Un equipo desconectado puede seguir emitiendo comprobantes hasta recibir el bloqueo. Revisa los envíos tardíos con la [guía de conciliación](sincronizacion.md).

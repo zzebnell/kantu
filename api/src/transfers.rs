@@ -85,6 +85,7 @@ async fn transfer(
         .ok_or(Error(StatusCode::CONFLICT,"operation_conflict"))?
     } else {
         // project_stock's UPSERT locks each balance until commit, including new rows.
+        crate::quotas::lock(&mut scope).await?;
         let mut legs = [(from, format!("-{}", data.qty)), (to, data.qty)];
         legs.sort_by_key(|leg| leg.0);
         for (branch, qty) in legs {

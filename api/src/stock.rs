@@ -118,6 +118,9 @@ pub(crate) async fn record(
     if inserted.rows_affected() == 0 {
         return Err(MISSING);
     }
+    if qty.starts_with('-') {
+        crate::quotas::verify_stock(scope, variant, sale).await?;
+    }
     Ok(id)
 }
 
@@ -178,6 +181,7 @@ async fn adjust(
     let mut scope = with_scope(&pool, &headers, true).await?;
     scope.require(Role::Admin)?;
     let Json(data) = body.map_err(|_| INVALID)?;
+    crate::quotas::lock(&mut scope).await?;
     let movement_id = record(
         &mut scope,
         data.variant_id,
@@ -201,8 +205,8 @@ async fn balance(
     Path(id): Path<String>,
 ) -> Result<Json<Balance>, Error> {
     let mut scope = with_scope(&pool, &headers, false).await?;
-    let on_hand: String = sqlx::query_scalar(
-         "SELECT coalesce(trim_scale(b.on_hand)::text,'0') FROM variants v
+    let (on_hand,available):(String,String) = sqlx::query_as(
+         "SELECT coalesce(trim_scale(b.on_hand)::text,'0'), trim_scale(available_stock(v.id))::text FROM variants v
          LEFT JOIN stock_balances b ON v.business_id=b.business_id AND v.id=b.variant_id AND b.branch_id=current_branch()
          WHERE v.business_id=current_business() AND v.id=$1",
     )
@@ -210,10 +214,7 @@ async fn balance(
     .fetch_optional(&mut *scope.tx)
     .await?.ok_or(MISSING)?;
     scope.tx.commit().await?;
-    Ok(Json(Balance {
-        available: on_hand.clone(),
-        on_hand,
-    }))
+    Ok(Json(Balance { available, on_hand }))
 }
 
 #[derive(Serialize)]

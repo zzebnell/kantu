@@ -80,7 +80,10 @@
     } else {
       lines.push({ ...item, qty: '1' });
       const line = lines[lines.length - 1];
-      if (local) line.stock = local.stock.find(s => s.variantId === item.variantId)?.onHand;
+      if (local) {
+        const balance = local.stock.find(s => s.variantId === item.variantId);
+        line.stock = balance?.mode === 'strict' ? balance.remaining : balance?.onHand;
+      }
       else void http<{ available: string }>('/stock/' + item.variantId, undefined, scope)
         .then(result => line.stock = result.available).catch(() => {});
     }

@@ -18,6 +18,8 @@ function overlay(snapshot: Omit<Snapshot, 'variants'>, commands: Command[]) {
     } else {
       for (const line of command.payload.lines) {
         const item = stock.get(line.variantId);
+        if (item && line.quotaId && item.quotaId === line.quotaId)
+          item.remaining = quantity(units(item.remaining) - units(line.qty));
         if (item) item.onHand = quantity(units(item.onHand) - units(line.qty));
       }
       for (const payment of command.payload.payments) {

@@ -76,6 +76,18 @@ impl Entry {
             Some((true, true)) => return Err(Error(StatusCode::CONFLICT, "under_review")),
             _ => {}
         }
+        if self.kind == "open" && previous.is_some() {
+            // A confirmed opening remains replayable after device loss.
+            return self
+                .command::<shifts::Fund>()?
+                .begin(&mut scope, "open")
+                .await?
+                .ok_or(INVALID);
+        }
+        if self.kind == "open" {
+            crate::quotas::lock(&mut scope).await?;
+            crate::quotas::check_device(&mut scope, self.device_id).await?;
+        }
         match self.kind.as_str() {
             "sale" => sales::apply_sale(scope, self.command()?, true).await,
             "open" => shifts::sync_open(scope, self.command()?).await,

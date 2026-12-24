@@ -1,13 +1,14 @@
 import { dev } from '$app/env';
-import { http, type User } from '#lib/http.ts';
+import { http, HttpError, type User } from '#lib/http.ts';
 import { deviceKey, options, selection, type Scope } from '#lib/scope.ts';
 
 type Variant = { variantId: string; name: string; sku: string; barcode: string | null; price: number };
 export type Snapshot = {
+  lost: boolean;
   cursor: number;
   variants: Variant[];
   customers: { contactId: string; name: string; phone: string | null }[];
-  stock: { variantId: string; onHand: string }[];
+  stock: { variantId: string; onHand: string; mode: 'strict' | 'optimistic'; quotaId: string | null; remaining: string }[];
   permissions: { canCredit: boolean; canExpense: boolean };
   shift: { shiftId: string; opening: number; expected: number } | null;
 };
@@ -66,7 +67,18 @@ export async function prepare(deviceId: string): Promise<void> {
     navigator.serviceWorker.ready,
     new Promise((_, reject) => setTimeout(() => reject(new Error('shell')), 15000))
   ]);
-  await updateCopy({ ...location, locationName: business.name + ' · ' + branch.name });
+  await navigator.locks.request('kantu.copy:' + deviceId, async () => {
+    const key = 'kantu.token:' + deviceId;
+    const token = localStorage.getItem(key) ?? crypto.randomUUID();
+    localStorage.setItem(key, token);
+    try {
+      await http('/copies', { deviceId, token, paused: false }, options(location.businessId, location.branchId));
+    } catch (error) {
+      // A recovered register can still submit its original queue for review.
+      if (!(error instanceof HttpError && error.code === 'device_lost' && await previousCount(location))) throw error;
+    }
+    await saveCopy({ ...location, locationName: business.name + ' · ' + branch.name });
+  });
   localStorage.setItem(active, JSON.stringify(location));
 }
 
@@ -74,8 +86,32 @@ type Prepared = Location & { session: string; locationName: string };
 
 // Serialize the network read as well as the write across all tabs. A slow
 // response cannot replace a newer snapshot for this device.
+export async function pauseCopy(saved: Local) {
+  const { deviceId, businessId, branchId } = saved;
+  await navigator.locks.request('kantu.copy:' + deviceId, async () => {
+    const db = await database(saved);
+    try {
+      const tx = db.transaction(['commands', 'snapshot'], 'readwrite', { durability: 'strict' });
+      if (await read(tx.objectStore('commands').count()) || !current(saved)) throw new Error('pending');
+      // Revoke local spending first. Even a stale tab must reread this key
+      // inside its enqueue transaction. On network failure prepare and retry.
+      tx.objectStore('snapshot').delete('current');
+      await complete(tx);
+    } finally {
+      db.close();
+    }
+    const key = 'kantu.token:' + deviceId;
+    const token = localStorage.getItem(key) ?? crypto.randomUUID();
+    await http('/copies', { deviceId, token, paused: true }, options(businessId, branchId));
+    localStorage.removeItem(key);
+  });
+}
+
 export function updateCopy(saved: Prepared) {
-  return navigator.locks.request('kantu.copy:' + saved.deviceId, () => saveCopy(saved));
+  return navigator.locks.request('kantu.copy:' + saved.deviceId, async () => {
+    const active = await restore();
+    if (active?.deviceId === saved.deviceId) await saveCopy(saved);
+  });
 }
 
 async function saveCopy({ userId, businessId, branchId, deviceId, session, locationName }: Prepared) {
@@ -94,7 +130,7 @@ async function saveCopy({ userId, businessId, branchId, deviceId, session, locat
     if (!current(location)) throw new Error('session');
     if (previous?.pendingCount) {
       // Reauthorize the same device after login without erasing unsent changes.
-      snapshots.put({ ...previous, session, permissions: snapshot.permissions }, 'current');
+      snapshots.put({ ...previous, session, lost: snapshot.lost, permissions: snapshot.permissions }, 'current');
       await complete(tx);
       return;
     }

@@ -45,6 +45,7 @@ async fn open(
 ) -> Result<(StatusCode, Json<Value>), Error> {
     let mut scope = with_scope(&pool, &headers, true).await?;
     let Json(data) = body.map_err(|_| INVALID)?;
+    crate::quotas::lock(&mut scope).await?;
     let result = start(&mut scope, data).await?;
     scope.tx.commit().await?;
     Ok((StatusCode::CREATED, Json(result)))
@@ -83,7 +84,7 @@ async fn start(scope: &mut Scope, data: Opening) -> Result<Value, Error> {
         .execute(&mut *scope.tx)
         .await?;
     // RLS hides devices registered to another account, business or branch.
-    sqlx::query("SELECT id FROM devices WHERE id=$1")
+    sqlx::query("SELECT id FROM devices WHERE id=$1 AND branch_id=current_branch() AND user_id=current_account() AND lost_at IS NULL")
         .bind(data.device_id)
         .fetch_optional(&mut *scope.tx)
         .await?
@@ -137,6 +138,7 @@ pub struct Command<T> {
 impl<T: Serialize> Command<T> {
     // Hold the shift lock through all writes. A lost response can be recovered even after close.
     pub async fn begin(&self, scope: &mut Scope, kind: &str) -> Result<Option<Value>, Error> {
+        crate::quotas::lock(scope).await?;
         let closed: bool = sqlx::query_scalar(
             "SELECT closed_at IS NOT NULL FROM shifts WHERE business_id=current_business()
              AND id=$1 AND device_id=$2 FOR UPDATE",
@@ -163,8 +165,11 @@ impl<T: Serialize> Command<T> {
                     Error(StatusCode::INTERNAL_SERVER_ERROR, "invalid_receipt")
                 })?))
             }
-            None if closed => Err(Error(StatusCode::CONFLICT, "shift_closed")),
             None => {
+                crate::quotas::check_device(scope, self.device_id).await?;
+                if closed {
+                    return Err(Error(StatusCode::CONFLICT, "shift_closed"));
+                }
                 let blocked: bool = sqlx::query_scalar(
                     "SELECT EXISTS(SELECT FROM sync_reviews WHERE business_id=current_business()
                     AND user_id=current_account() AND operation_id=$1)",

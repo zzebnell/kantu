@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { http, HttpError, type User } from '#lib/http.ts';
   import { deviceKey, options, selection } from '#lib/scope.ts';
-  import { current, prepare, previousCount, restore, updateCopy, type Local } from '#lib/local.ts';
+  import { current, pauseCopy, prepare, previousCount, restore, updateCopy, type Local } from '#lib/local.ts';
 
   import { sync } from '#lib/sync.ts';
   import { enqueue, pending as commands, uuid7, type Command, type Sale } from '#lib/outbox.ts';
@@ -16,7 +16,7 @@
   };
   let locationName = $state('');
   let scope = $state<ReturnType<typeof options>>(options('', ''));
-  let deviceId = '';
+  let deviceId = $state('');
   let accountId = '';
   let register = $state<Register>();
   let pending = $state<Request>();
@@ -26,7 +26,7 @@
   let waiting = $state(0);
   let count = $derived((local?.pendingCount ?? waiting) + (pending ? 1 : 0));
   let workingLocal = $derived(!online || !!local?.pendingCount);
-  let locked = $derived((workingLocal && !local) || busy || !!pending || !!local?.review);
+  let locked = $derived((workingLocal && !local) || busy || !!pending || !!local?.lost || !!local?.review);
   let receipts = $state<string[]>([]);
   let channel: BroadcastChannel | undefined;
   let saleId = $state('');
@@ -40,7 +40,7 @@
 
   let query = $state('');
   const connect = 'Conéctate para iniciar sesión y preparar esta caja.';
-  let stock = $derived(new Map(local?.stock.map(item => [item.variantId, item.onHand])));
+  let stock = $derived(new Map(local?.stock.map(item => [item.variantId, item.mode === 'strict' ? item.remaining : item.onHand])));
   let term = $derived(query.trim().toLowerCase());
   let products = $derived.by(() => {
     if (!term || !local) return [];
@@ -97,6 +97,19 @@
       syncing = false;
       validate();
     }
+  }
+
+  async function pause() {
+    if (!local) return;
+    busy = true;
+    try {
+      await pauseCopy(local);
+      local = undefined;
+      message = 'Copia pausada.';
+    } catch {
+      local = await restore();
+      copyError = 'Sincroniza los pendientes y vuelve a preparar la caja para reintentar la pausa.';
+    } finally { busy = false; }
   }
 
   async function download() {
@@ -167,8 +180,10 @@
         saleId = opening = counted = explanation = '';
         message = command.kind === 'open' ? 'Turno abierto.' : 'Cierre provisional guardado.';
       }
-    } catch {
-      if (committed) {
+    } catch (e) {
+      if (e instanceof Error && e.message === 'quota') {
+        error = 'Cupo insuficiente en esta caja. Reduce la cantidad o solicita un cupo.';
+      } else if (committed) {
         register = undefined;
         error = 'Operación guardada. Recarga para consultar el resultado.';
       } else error = 'No se pudo guardar. Revisa el almacenamiento, el turno y los permisos de esta caja.';
@@ -309,7 +324,8 @@
         error = 'Operación sin confirmar. Recupera el acceso con la misma cuenta en otra pestaña y reintenta aquí.';
       } else if (e instanceof HttpError && [400, 401, 403, 404, 409, 422].includes(e.status)) {
         pending = undefined;
-        error = e.code === 'catalog_changed' ? 'Cambió el catálogo. Quita el producto y vuelve a buscarlo.'
+        error = e.code === 'insufficient_stock' ? 'Saldo insuficiente. Verifica las unidades reservadas.'
+          : e.code === 'catalog_changed' ? 'Cambió el catálogo. Quita el producto y vuelve a buscarlo.'
           : path === '/sales' && e.status === 422 ? 'Revisa las cantidades, el total y los pagos.'
           : e.status === 422 ? 'Revisa el importe y el motivo. Explica cualquier diferencia.'
           : 'La operación fue rechazada. Verifica el turno y tus permisos.';
@@ -345,14 +361,20 @@
       <p aria-live="polite">{online ? 'En línea' : 'Sin conexión'} · {count} {count === 1 ? 'pendiente' : 'pendientes'}</p>
     </div>
     {#if !workingLocal && (register || waiting)}
-      {#if local}<span aria-live="polite">Caja preparada</span>{/if}
+      {#if local}
+        <span aria-live="polite">Caja preparada</span>
+        <button class="secondary" disabled={locked || syncing || updating} onclick={pause}>Pausar copia</button>
+      {/if}
       <button class="secondary" disabled={locked || updating} onclick={download}>
         {local ? 'Actualizar copia' : 'Preparar sin conexión'}
       </button>
     {/if}
   </div>
+  {#if register}<small>Equipo · {deviceId}</small>{/if}
   {#if local?.review}
     <p role="alert">Operación en revisión del propietario. Se conservaron los pendientes en este equipo.</p>
+  {:else if local?.lost}
+    <p role="alert">Equipo bloqueado por pérdida. Consulta al propietario.</p>
   {:else if syncError && online}
     <p role="alert">No se pudo sincronizar. Se conservan los datos locales.</p>
     <button disabled={syncing} onclick={reconcile}>Reintentar sincronización</button>

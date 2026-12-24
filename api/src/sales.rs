@@ -44,6 +44,8 @@ struct Line {
     variant_id: Uuid,
     qty: String,
     price: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    quota_id: Option<Uuid>,
 }
 
 impl Line {
@@ -184,6 +186,15 @@ pub(crate) async fn apply_sale(
     let mut lines: Vec<_> = sale.lines.iter().enumerate().collect();
     lines.sort_by_key(|(_, line)| line.variant_id);
     for (position, line) in lines {
+        crate::quotas::consume(
+            &mut scope,
+            cmd.device_id,
+            line.variant_id,
+            &line.qty,
+            line.quota_id,
+            offline,
+        )
+        .await?;
         save_line(&mut scope, id, position as i32, line).await?;
     }
     for (position, p) in sale.payments.iter().enumerate() {
