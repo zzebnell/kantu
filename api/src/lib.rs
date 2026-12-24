@@ -1,5 +1,6 @@
 mod catalog;
 mod contacts;
+mod credit;
 mod identity;
 mod import;
 mod sales;
@@ -22,6 +23,7 @@ pub fn app(pool: PgPool) -> Router {
         .route("/health", get(health))
         .merge(catalog::routes())
         .merge(contacts::routes())
+        .merge(credit::routes())
         .merge(identity::routes())
         .merge(import::routes())
         .merge(sales::routes())

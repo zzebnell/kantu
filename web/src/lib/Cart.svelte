@@ -43,6 +43,7 @@
   let verified = $state({ cash: true, qr: false, card: false, transfer: false });
   let customers = $state<{ contactId: string; name: string; phone?: string }[]>([]);
   let customerId = $state('');
+  let authorizeCredit = $state(false);
   let photoId = $state('');
   let files = $state<FileList>();
   let busy = $state(false);
@@ -64,10 +65,13 @@
     method, amount: cents(amounts[method]), verified: verified[method]
   })));
   let remainder = $derived(total - payments.reduce((sum, p) => sum + p.amount, 0));
-  let valid = $derived(lines.length > 0 && Number.isSafeInteger(total) && remainder === 0 &&
+  let canCredit = $derived(admin && !!customerId && Number.isSafeInteger(remainder) && remainder > 0);
+  let valid = $derived(lines.length > 0 && Number.isSafeInteger(total) &&
+    (remainder === 0 || (canCredit && authorizeCredit)) &&
     payments.every(p => Number.isSafeInteger(p.amount) && p.amount > 0));
 
   function edit() {
+    authorizeCredit = false;
     verified.qr = verified.card = verified.transfer = false;
     error = '';
   }
@@ -298,8 +302,14 @@
           <p>Usa cantidades positivas con hasta tres decimales y revisa el total.</p>
         {:else if !Number.isSafeInteger(remainder) || payments.some(p => !p.amount)}
           <p>Usa importes positivos con hasta dos decimales.</p>
+        {:else if canCredit}
+          <label class="check">
+            <input type="checkbox" disabled={disabled} bind:checked={authorizeCredit} />
+            Autorizar fiado de {money(remainder)}
+          </label>
         {:else if remainder}
           <p>{remainder > 0 ? 'Falta asignar' : 'Exceso'} {money(Math.abs(remainder))}</p>
+          {#if admin && remainder > 0}<p>Selecciona un cliente para autorizar fiado.</p>{/if}
         {/if}
         <button disabled={disabled || !valid} onclick={confirm}>Confirmar venta</button>
       {:else}

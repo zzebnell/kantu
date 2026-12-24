@@ -1139,6 +1139,94 @@ paths:
         '422': {$ref: '#/components/responses/Error'}
         '500': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /debts:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+    get:
+      operationId: listDebts
+      summary: Saldos abiertos de la sucursal, desde la venta más antigua.
+      description: |
+        Cualquier miembro asignado puede consultar las deudas sin obtener acceso adicional a los comprobantes.
+        El saldo actual (due) suma cobros sin verificar (pending) y fiado autorizado (credit).
+        Una venta con pagos pendientes y sin fiado puede carecer de cliente.
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Una fila por venta con saldo positivo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [saleId, customerId, customerName, createdAt, due, pending, credit]
+                      properties:
+                        saleId: {type: string, format: uuid}
+                        customerId: {type: [string, 'null'], format: uuid}
+                        customerName: {type: [string, 'null']}
+                        createdAt: {type: string, format: date-time, description: Fecha de la venta en UTC.}
+                        due: {$ref: '#/components/schemas/Cents', minimum: 1}
+                        pending: {$ref: '#/components/schemas/Cents'}
+                        credit: {$ref: '#/components/schemas/Cents'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /debts/{saleId}/payments:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+      - {in: path, name: saleId, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: payDebt
+      summary: Confirma en línea un abono recibido en el turno propio.
+      description: |
+        Requiere acceso a la sucursal, incluso para un cajero que cobra una venta de otra persona.
+        Enviar el comando confirma la recepción. Verifica manualmente QR, tarjeta o transferencia antes de enviarlo.
+        El abono reduce primero los cobros pendientes y después el fiado. Solo el efectivo suma al arqueo.
+        El comprobante original conserva los valores de emisión.
+        Se rechaza con 409 un abono superior al saldo actual, un turno cerrado o reutilizar la clave
+        con otra venta, turno o contenido. Un reintento idéntico devuelve el saldo resultante de esa operación.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/ShiftCommand'}
+                - type: object
+                  properties:
+                    payload:
+                      type: object
+                      additionalProperties: false
+                      required: [amount, method]
+                      properties:
+                        amount: {$ref: '#/components/schemas/Cents', minimum: 1}
+                        method: {type: string, enum: [cash, qr, card, transfer]}
+      responses:
+        '200':
+          description: Saldo restante inmediatamente después del abono.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [due]
+                properties:
+                  due: {$ref: '#/components/schemas/Cents'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
 components:
   requestBodies:
     CatalogCsv:

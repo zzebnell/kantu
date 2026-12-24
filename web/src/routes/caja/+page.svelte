@@ -2,7 +2,7 @@
   import Cart, { cents, money } from '#lib/Cart.svelte';
   import { onMount } from 'svelte';
   import { http, HttpError, type User } from '#lib/http.ts';
-  import { options, selection } from '#lib/scope.ts';
+  import { deviceKey, options, selection } from '#lib/scope.ts';
 
   type Register = { shift: { shiftId: string; opening: number; expected: number } | null; canExpense: boolean };
   type Request = {
@@ -52,7 +52,7 @@
       }
       locationName = business.name + ' · ' + branch.name;
       scope = options(business.businessId, branch.branchId);
-      const key = ['kantu.device', userId, business.businessId, branch.branchId].join(':');
+      const key = deviceKey(userId, business.businessId, branch.branchId);
       deviceId = await navigator.locks.request(key, () => {
         const existing = localStorage.getItem(key);
         if (existing) return existing;
@@ -139,7 +139,10 @@
 <svelte:head><title>Caja · Kantu</title></svelte:head>
 
 <main class="settings">
-  <h1>Caja</h1>
+  <header>
+    <h1>Caja</h1>
+    {#if !pending}<a class="button secondary" href="/deudas">Deudas</a>{/if}
+  </header>
   <p><a href="/negocios">{locationName || 'Mis negocios'}</a> · {online ? 'En línea' : 'Sin conexión'}</p>
   <p role="status">{message}</p>
   {#if error}<p role="alert">{error}</p>{/if}
@@ -192,6 +195,7 @@
 </main>
 
 <style>
+  header { display: flex; align-items: center; justify-content: space-between; margin-bottom: .8rem; }
   .balance {
     display: flex;
     flex-wrap: wrap;

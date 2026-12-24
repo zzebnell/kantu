@@ -8,6 +8,10 @@ export const options = (businessId: string, branchId: string) => ({
   headers: { 'X-Business-Id': businessId, 'X-Branch-Id': branchId }
 });
 
+export function deviceKey(userId: string, businessId: string, branchId: string) {
+  return ['kantu.device', userId, businessId, branchId].join(':');
+}
+
 export function remember(userId: string, scope: Scope) {
   sessionStorage.setItem('scope:' + userId, JSON.stringify(scope));
 }
