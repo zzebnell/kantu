@@ -49,6 +49,8 @@
     } catch (failure) {
       if (failure instanceof HttpError && [401, 403].includes(failure.status)) {
         error = 'Revisa tu sesión y el acceso al negocio.';
+      } else if (failure instanceof HttpError && failure.code === 'csv_upload_timeout') {
+        error = 'La carga tardó demasiado. Revisa tu conexión e intenta nuevamente.';
       } else if (failure instanceof HttpError && failure.code === 'invalid_csv_headers') {
         error = 'Revisa que la primera fila tenga las columnas indicadas, sin repetirlas.';
       } else if (failure instanceof HttpError && (failure.code === 'invalid_csv_rows' || failure.status === 409)) {

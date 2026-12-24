@@ -396,6 +396,7 @@ paths:
                           enum: [invalid_row, invalid_product, invalid_price, invalid_cost, duplicate_sku, existing_sku]
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
+        '408': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
   /imports/commit:
@@ -420,6 +421,7 @@ paths:
         '401': {$ref: '#/components/responses/Error'}
         '403': {$ref: '#/components/responses/Error'}
         '409': {$ref: '#/components/responses/Error'}
+        '408': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
   /products:
@@ -578,7 +580,7 @@ components:
     CatalogCsv:
       required: true
       description: |
-        CSV UTF-8 separado por comas, de hasta 2 MiB y 10.000 filas de datos.
+        CSV UTF-8 separado por comas, de hasta 2 MiB y 10.000 filas de datos. La carga dispone de 30 segundos.
         Encabezados obligatorios Nombre, Categoría, SKU, Precio y Costo, con Código de barras opcional.
         Se aceptan en cualquier orden y se comparan sin distinguir mayúsculas ni espacios en los extremos.
         Cada fila crea un producto simple disponible en Caja. Precio y Costo se expresan en bolivianos,
@@ -650,7 +652,7 @@ components:
     token: {type: string, pattern: '^[a-f0-9]{64}$'}
   responses:
     Error:
-      description: Sesión inválida (401), CSRF inválido o acceso denegado (403), conflicto (409), entrada inválida (422), límite de intentos (429) o servicio no disponible (503).
+      description: Sesión inválida (401), CSRF inválido o acceso denegado (403), tiempo de carga agotado (408), conflicto (409), entrada inválida (422), límite de intentos (429) o servicio no disponible (503).
       content:
         application/json:
           schema:

@@ -1,6 +1,8 @@
-import { expect, test, verifiedAccount } from './fixture';
+import { request as streamRequest } from 'node:http';
+import { setTimeout as delay } from 'node:timers/promises';
+import { expect, mailToken, test, verifiedAccount } from './fixture';
 
-test('importar', async ({ page }) => {
+test('importar', async ({ api, baseURL, page }) => {
   const request = page.request;
   const owner = await verifiedAccount(request);
   const root = '/api/v1/';
@@ -61,6 +63,45 @@ test('importar', async ({ page }) => {
   expect((await (await send('preview')).json()).validCount).toBe(0);
   expect((await send('commit')).status()).toBe(422);
 
+  const admin = await verifiedAccount(api);
+  const branchIds = [foreign['X-Branch-Id']];
+  expect((await request.post(root + 'invites', {
+    headers: foreign, data: { email: admin.email, role: 'admin', branchIds }
+  })).status()).toBe(201);
+  const token = await mailToken(api, admin.email, 'Invitación a Kantu');
+  expect((await api.post(root + 'invites/accept', { headers: admin.headers, data: { token } })).status()).toBe(204);
+  const adminHeaders = { ...foreign, ...admin.headers };
+  expect((await api.post('imports/preview', {
+    headers: adminHeaders, multipart: { file: corrected }
+  })).status()).toBe(200);
+  const cookie = (await api.storageState()).cookies.map(({ name, value }) => `${name}=${value}`).join('; ');
+  const boundary = 'catalog-test-boundary';
+  const upload = streamRequest(new URL(root + 'imports/commit', baseURL), {
+    method: 'POST',
+    headers: { ...adminHeaders, Cookie: cookie, 'Content-Type': `multipart/form-data; boundary=${boundary}` }
+  });
+  const uploadStatus = new Promise<number | undefined>(resolve => {
+    upload.once('response', response => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    upload.once('error', () => resolve(undefined));
+  });
+  try {
+    upload.write(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="catalogo.csv"\r\n\r\n`);
+    upload.write(corrected.buffer);
+    // Give the server time to receive the first chunk while the closing boundary is withheld.
+    await delay(300);
+    const edit = await request.patch(root + 'members/' + admin.userId, {
+      headers: foreign, data: { role: 'cashier', branchIds }, timeout: 2000
+    });
+    expect(edit.status()).toBe(204);
+    upload.end(`\r\n--${boundary}--\r\n`);
+    expect(await uploadStatus).toBe(403);
+    expect(await entries(foreign)).toEqual([]);
+  } finally {
+    upload.destroy();
+  }
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/negocios');
   await page.getByLabel('Negocio activo').selectOption({ label: 'Valle' });

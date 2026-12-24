@@ -13,10 +13,13 @@ use axum::{
 use csv::{ReaderBuilder, StringRecord};
 use serde::Serialize;
 use sqlx::PgPool;
-use std::collections::HashSet;
+use std::{collections::HashSet, time::Duration};
+use tokio::time::timeout;
 
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ROWS: usize = 10_000;
+const UPLOAD_TIMEOUT: Duration = Duration::from_secs(30);
+const UPLOAD_EXPIRED: Error = Error(StatusCode::REQUEST_TIMEOUT, "csv_upload_timeout");
 const INVALID: Error = Error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_csv");
 const HEADERS: Error = Error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_csv_headers");
 const INVALID_ROWS: Error = Error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_csv_rows");
@@ -270,9 +273,11 @@ async fn preview(
     headers: HeaderMap,
     form: Result<Multipart, MultipartRejection>,
 ) -> Result<Json<Preview>, Error> {
+    let bytes = timeout(UPLOAD_TIMEOUT, read_file(form))
+        .await
+        .map_err(|_| UPLOAD_EXPIRED)??;
     let mut scope = with_scope(&pool, &headers, true).await?;
     scope.require(Role::Admin)?;
-    let bytes = read_file(form).await?;
     let (products, errors) = validate(&mut scope, &bytes).await?;
     scope.tx.commit().await?;
     Ok(Json(Preview {
@@ -286,9 +291,11 @@ async fn commit(
     headers: HeaderMap,
     form: Result<Multipart, MultipartRejection>,
 ) -> Result<(StatusCode, Json<Committed>), Error> {
+    let bytes = timeout(UPLOAD_TIMEOUT, read_file(form))
+        .await
+        .map_err(|_| UPLOAD_EXPIRED)??;
     let mut scope = with_scope(&pool, &headers, true).await?;
     scope.require(Role::Admin)?;
-    let bytes = read_file(form).await?;
     let (mut products, errors) = validate(&mut scope, &bytes).await?;
     if !errors.is_empty() {
         return Err(INVALID_ROWS);
