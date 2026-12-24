@@ -9,7 +9,7 @@
   type Supplier = { contactId: string; name: string; phone?: string };
   type Balance = { onHand: string; available: string };
   type Movement = {
-    movementId: string; transferId?: string; createdAt: string; qty: string; reason?: string;
+    movementId: string; transferId?: string; saleId?: string; createdAt: string; qty: string; reason?: string;
     supplier?: string; cost: number | null; userId: string;
   };
   const controller = new AbortController();
@@ -220,10 +220,10 @@
         <h2>Historial reciente</h2>
         {#each movements as item (item.movementId)}
           <article>
-            <header><b>{item.transferId ? 'Traspaso' : item.cost === null ? 'Ajuste' : 'Compra'}</b>
+            <header><b>{item.saleId ? 'Venta' : item.transferId ? 'Traspaso' : item.cost === null ? 'Ajuste' : 'Compra'}</b>
               <b>{item.qty.startsWith('-') ? '' : '+'}{item.qty.replace('.', ',')}</b>
             </header>
-            <p>{item.transferId ?? item.reason ?? item.supplier}</p>
+            <p>{item.saleId ?? item.transferId ?? item.reason ?? item.supplier}</p>
             {#if item.cost !== null}
               <p>Bs {String(item.cost).padStart(3, '0').replace(/(..)$/, ',$1')} por unidad</p>
             {/if}

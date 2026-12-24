@@ -20,7 +20,7 @@ use uuid::Uuid;
 const INVALID: Error = Error(StatusCode::UNPROCESSABLE_ENTITY, "invalid_input");
 const MISSING: Error = Error(StatusCode::NOT_FOUND, "not_found");
 const CONFLICT: Error = Error(StatusCode::CONFLICT, "operation_conflict");
-const MAX: i64 = 9_007_199_254_740_991;
+pub(crate) const MAX: i64 = 9_007_199_254_740_991;
 
 pub fn routes() -> Router<PgPool> {
     Router::new()
@@ -185,7 +185,7 @@ async fn expense(
     Ok((StatusCode::CREATED, Json(result)))
 }
 
-async fn expected_cash(scope: &mut Scope, id: Uuid) -> Result<i64, Error> {
+pub(crate) async fn expected_cash(scope: &mut Scope, id: Uuid) -> Result<i64, Error> {
     let expected:i64=sqlx::query_scalar("SELECT expected_cash(id,opening) FROM shifts WHERE business_id=current_business() AND id=$1")
         .bind(id).fetch_one(&mut *scope.tx).await?;
     if !(-MAX..=MAX).contains(&expected) {

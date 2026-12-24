@@ -839,7 +839,8 @@ paths:
                         branchId: {type: string, format: uuid}
                         createdAt: {type: string, format: date-time}
                         qty: {type: string}
-                        origin: {type: string, enum: [purchase, adjustment, transfer]}
+                        origin: {type: string, enum: [purchase, adjustment, transfer, sale]}
+                        saleId: {type: [string, 'null'], format: uuid}
                         transferId: {type: [string, 'null'], format: uuid}
                         purchaseId: {type: [string, 'null'], format: uuid}
                         supplier: {type: [string, 'null']}
@@ -1001,6 +1002,143 @@ paths:
         '422': {$ref: '#/components/responses/Error'}
         '500': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /branches/{branchId}/qr:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+      - {in: path, name: branchId, required: true, schema: {type: string, format: uuid}}
+    put:
+      operationId: configureBranchQr
+      summary: El administrador o propietario configura el QR estático en la sucursal activa.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [photoId]
+              properties:
+                photoId: {type: string, format: uuid, description: Imagen del negocio registrada mediante POST /media.}
+      responses:
+        '204': {description: Imagen configurada.}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    get:
+      operationId: branchQr
+      summary: Consulta la imagen de cobro de la sucursal activa.
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Identificador para GET /media/{id} o null si no se configuró un QR.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [photoId]
+                properties:
+                  photoId: {type: [string, 'null'], format: uuid}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /sales:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+    post:
+      operationId: confirmSale
+      summary: Registra una venta en el turno abierto de quien la envía.
+      description: |
+        Una línea por variante activa de caja. Un precio desactualizado o un canal distinto devuelve 409.
+        El total suma importes redondeados por línea al centavo más cercano con mitades hacia arriba.
+        Se admite saldo de inventario negativo. Solo el efectivo verificado cambia el arqueo.
+        La suma de pagos, incluidos los pendientes, no puede exceder el total.
+        Una parte sin asignar requiere cliente activo y autorización de administrador o propietario.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/ShiftCommand'}
+                - type: object
+                  properties:
+                    payload:
+                      type: object
+                      additionalProperties: false
+                      required: [lines, payments]
+                      properties:
+                        lines:
+                          type: array
+                          minItems: 1
+                          items: {$ref: '#/components/schemas/SaleLine'}
+                        payments:
+                          type: array
+                          items: {$ref: '#/components/schemas/SalePayment'}
+                        customerId: {type: [string, 'null'], format: uuid}
+      responses:
+        '201':
+          description: Venta confirmada o resultado de la misma operación.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SaleResult'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /sales/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+      - {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: saleReceipt
+      summary: Comprobante interno original de la sucursal activa. El cajero ve sus propias ventas.
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Detalle y pagos registrados al confirmar la venta.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/SaleResult'}
+                  - type: object
+                    required: [shiftId, customerId, createdAt, lines, payments]
+                    properties:
+                      shiftId: {type: string, format: uuid}
+                      customerId: {type: [string, 'null'], format: uuid}
+                      createdAt: {type: string, format: date-time}
+                      lines:
+                        type: array
+                        items:
+                          allOf:
+                            - {$ref: '#/components/schemas/SaleLine'}
+                            - type: object
+                              required: [name, sku, total]
+                              properties:
+                                name: {type: string}
+                                sku: {type: string}
+                                total: {$ref: '#/components/schemas/Cents'}
+                      payments:
+                        type: array
+                        items: {$ref: '#/components/schemas/SalePayment'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
 components:
   requestBodies:
     CatalogCsv:
@@ -1025,6 +1163,28 @@ components:
     session: {type: apiKey, in: cookie, name: kantu}
     csrf: {type: apiKey, in: header, name: X-CSRF-Token}
   schemas:
+    SaleLine:
+      type: object
+      required: [variantId, qty, price]
+      properties:
+        variantId: {type: string, format: uuid}
+        qty: {type: string, pattern: '^[0-9]{1,15}([.][0-9]{1,3})?$', description: Cantidad positiva.}
+        price: {$ref: '#/components/schemas/Cents'}
+    SalePayment:
+      type: object
+      additionalProperties: false
+      required: [method, amount, verified]
+      properties:
+        method: {type: string, enum: [cash, qr, card, transfer]}
+        amount: {$ref: '#/components/schemas/Cents', minimum: 1}
+        verified: {type: boolean, description: Solo los pagos confirmados manualmente reducen el saldo.}
+    SaleResult:
+      type: object
+      required: [saleId, total, due]
+      properties:
+        saleId: {type: string, format: uuid}
+        total: {$ref: '#/components/schemas/Cents'}
+        due: {$ref: '#/components/schemas/Cents', description: Saldo al emitir la venta. Incluye pagos pendientes y fiado.}
     ShiftCommand:
       description: Repetir la misma operación devuelve el resultado original incluso tras el cierre. Cambiar sus datos con el mismo operationId genera un conflicto (409).
       type: object
