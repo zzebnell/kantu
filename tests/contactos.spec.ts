@@ -61,7 +61,7 @@ test('contactos', async ({ api, page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
   page.once('dialog', dialog => dialog.accept());
   await sol.getByRole('button', { name: 'Archivar' }).click();
-  await expect(page.getByRole('status')).toContainText('archivado');
+  await expect(page.getByRole('status').filter({ hasText: 'Contacto archivado.' })).toBeVisible();
   await page.reload();
   await button('Proveedores').click();
   await expect(button('Proveedores')).toHaveAttribute('aria-pressed', 'true');

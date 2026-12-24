@@ -7,6 +7,8 @@ const databaseUrl = process.env.TEST_DATABASE_URL
 
 export default defineConfig({
   testDir: './tests',
+  // Keep the default aligned with the two-connection integration pool.
+  workers: 2,
   use: { baseURL: `http://${host}:46102` },
   webServer: [{
     command: 'cargo run --locked --bin test_server',
