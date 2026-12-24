@@ -23,6 +23,7 @@ pub fn routes() -> Router<PgPool> {
 pub struct Scope {
     pub tx: Tx,
     pub business_id: Uuid,
+    pub branch_id: Uuid,
     role: Role,
 }
 
@@ -76,6 +77,7 @@ pub async fn with_scope(pool: &PgPool, headers: &HeaderMap, write: bool) -> Resu
         .execute(&mut *tx)
         .await?;
     Ok(Scope {
+        branch_id,
         tx,
         business_id,
         role: Role::parse(&role)?,

@@ -47,6 +47,7 @@ struct Adjustment {
 
 pub(crate) enum Origin<'a> {
     Purchase(Uuid, i64),
+    Transfer(Uuid),
     Adjustment(&'a str),
 }
 
@@ -80,20 +81,21 @@ pub(crate) async fn record(
     qty: &str,
     origin: Origin<'_>,
 ) -> Result<Uuid, Error> {
-    let (kind, purchase, cost, reason) = match origin {
+    let (kind, purchase, cost, reason, transfer) = match origin {
         Origin::Purchase(id, cost) if (0..=9007199254740991).contains(&cost) => {
-            ("purchase", Some(id), Some(cost), None)
+            ("purchase", Some(id), Some(cost), None, None)
         }
         Origin::Adjustment(reason) if (1..=500).contains(&reason.trim().chars().count()) => {
-            ("adjustment", None, None, Some(reason.trim()))
+            ("adjustment", None, None, Some(reason.trim()), None)
         }
+        Origin::Transfer(id) => ("transfer", None, None, None, Some(id)),
         _ => return Err(INVALID),
     };
-    validate_qty(qty, reason.is_some())?;
+    validate_qty(qty, reason.is_some() || transfer.is_some())?;
     let id = Uuid::new_v4();
     let inserted = sqlx::query(
-        "INSERT INTO stock_movements (id,variant_id,qty,origin,purchase_id,cost,reason)
-         SELECT $1,v.id,$3::text::numeric,$4,$5,$6,$7
+        "INSERT INTO stock_movements (id,variant_id,qty,origin,purchase_id,cost,reason,transfer_id)
+         SELECT $1,v.id,$3::text::numeric,$4,$5,$6,$7,$8
          FROM variants v JOIN products p ON p.business_id=v.business_id AND p.id=v.product_id
          WHERE v.business_id=current_business() AND v.id=$2 AND NOT p.archived FOR SHARE OF p",
     )
@@ -104,6 +106,7 @@ pub(crate) async fn record(
     .bind(purchase)
     .bind(cost)
     .bind(reason)
+    .bind(transfer)
     .execute(&mut *scope.tx)
     .await?;
     if inserted.rows_affected() == 0 {
@@ -217,6 +220,7 @@ struct Movement {
     qty: String,
     origin: String,
     purchase_id: Option<Uuid>,
+    transfer_id: Option<Uuid>,
     supplier: Option<String>,
     cost: Option<i64>,
     reason: Option<String>,
@@ -242,7 +246,7 @@ async fn history(
         .ok_or(MISSING)?;
     let rows = sqlx::query(
          r#"SELECT m.id,m.branch_id,m.user_id,to_char(m.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created,
- trim_scale(m.qty)::text AS qty,m.origin,m.purchase_id,c.name,m.cost,m.reason,
+ trim_scale(m.qty)::text AS qty,m.origin,m.transfer_id,m.purchase_id,c.name,m.cost,m.reason,
  trim_scale(sum(m.qty) OVER ())::text AS total
          FROM stock_movements m LEFT JOIN purchases p ON (m.business_id,m.branch_id,m.purchase_id)=(p.business_id,p.branch_id,p.id)
          LEFT JOIN contacts c ON (p.business_id,p.supplier_id)=(c.business_id,c.id)
@@ -267,6 +271,7 @@ async fn history(
             qty: r.get("qty"),
             origin: r.get("origin"),
             purchase_id: r.get("purchase_id"),
+            transfer_id: r.get("transfer_id"),
             supplier: r.get("name"),
             cost: r.get("cost"),
             reason: r.get("reason"),

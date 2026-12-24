@@ -5,6 +5,7 @@ mod import;
 mod stock;
 mod team;
 mod tenancy;
+mod transfers;
 use std::time::Duration;
 
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
@@ -23,6 +24,7 @@ pub fn app(pool: PgPool) -> Router {
         .merge(import::routes())
         .merge(stock::routes())
         .merge(team::routes())
+        .merge(transfers::routes())
         .merge(tenancy::routes());
     Router::new().nest("/api/v1", api).with_state(pool)
 }

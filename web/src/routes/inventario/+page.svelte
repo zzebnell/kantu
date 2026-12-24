@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Transfer from '#lib/Transfer.svelte';
   import { onMount } from 'svelte';
   import { http, HttpError, type User } from '#lib/http.ts';
   import { options, selection } from '#lib/scope.ts';
@@ -8,7 +9,7 @@
   type Supplier = { contactId: string; name: string; phone?: string };
   type Balance = { onHand: string; available: string };
   type Movement = {
-    movementId: string; createdAt: string; qty: string; reason?: string;
+    movementId: string; transferId?: string; createdAt: string; qty: string; reason?: string;
     supplier?: string; cost: number | null; userId: string;
   };
   const controller = new AbortController();
@@ -25,11 +26,15 @@
   let query = $state('');
   let balance = $state<Balance>();
   let movements = $state<Movement[]>([]);
-  let adjustment = $state(false);
+  let mode = $state('Compra');
+  let adjustment = $derived(mode === 'Ajuste');
+  let toBranchId = $state('');
+  let operationId = $state('');
   let qty = $state('');
   let cost = $state('');
   let reason = $state('');
   let busy = $state(false);
+  let locked = $derived(busy || !!operationId);
   let error = $state('');
   let message = $state('');
 
@@ -96,7 +101,25 @@
     run(async () => {
       if (!scope) return;
       const line = { variantId, qty: qty.replace(',', '.') };
-      if (adjustment) {
+      if (mode === 'Traspaso') {
+        operationId ||= crypto.randomUUID();
+        try {
+          await http('/transfers', { ...line, toBranchId, operationId }, scope);
+        } catch (e) {
+          if (!(e instanceof HttpError) || e.status >= 500 || e.status === 408) {
+            error = 'No se pudo confirmar el resultado. Reintenta aquí para evitar duplicados.';
+            return;
+          }
+          operationId = '';
+          if (e.code === 'insufficient_stock') {
+            error = 'La cantidad supera el saldo disponible.';
+            return;
+          }
+          throw e;
+        }
+        operationId = '';
+        message = 'Traspaso registrado.';
+      } else if (adjustment) {
         await http('/adjustments', { ...line, reason }, scope);
         message = 'Ajuste registrado.';
       } else {
@@ -118,12 +141,12 @@
     <p>{active.business.name} · {active.branch.name}</p>
     <section class="panel fields">
       <form class="search" onsubmit={event => { event.preventDefault(); run(search); }}>
-        <label>Producto, SKU o código de barras<input type="search" bind:value={query} disabled={busy} oninput={() => { if (results) results.next = undefined; }} /></label>
-        <button disabled={busy}>Buscar</button>
+        <label>Producto, SKU o código de barras<input type="search" bind:value={query} disabled={locked} oninput={() => { if (results) results.next = undefined; }} /></label>
+        <button disabled={locked}>Buscar</button>
       </form>
       {#if results?.items.length}
         <label>Variante
-          <select value={variantId} disabled={busy} onchange={event => {
+          <select value={variantId} disabled={locked} onchange={event => {
             const id = event.currentTarget.value;
             run(() => selectVariant(id));
           }}>
@@ -133,7 +156,7 @@
           </select>
         </label>
         {#if results.next}
-          <button class="secondary" disabled={busy} onclick={() => run(() => search(results?.next))}>Cargar más variantes</button>
+          <button class="secondary" disabled={locked} onclick={() => run(() => search(results?.next))}>Cargar más variantes</button>
         {/if}
       {:else if results}
         <p>Sin coincidencias. <a href="/productos">Ver productos</a></p>
@@ -155,37 +178,40 @@
       <form class="panel" onsubmit={event => { event.preventDefault(); save(); }}>
         <h2>Nuevo movimiento</h2>
         <div class="actions">
-          {#each ['Compra', 'Ajuste'] as label, index}
-            <button type="button" class={{ secondary: adjustment !== !!index }} disabled={busy}
-              aria-pressed={adjustment === !!index} onclick={() => {
-                adjustment = !!index;
+          {#each ['Compra', 'Ajuste', 'Traspaso'] as label}
+            <button type="button" class={{ secondary: mode !== label }} disabled={locked}
+              aria-pressed={mode === label} onclick={() => {
+                mode = label;
                 qty = cost = reason = message = error = '';
               }}>{label}</button>
           {/each}
         </div>
-        {#if adjustment || suppliers.length}
+        {#if mode === 'Traspaso' && active?.branch}
+          <Transfer branches={active.branches.filter(item => item.branchId !== active?.branch?.branchId)}
+            bind:toBranchId bind:qty {busy} retry={!!operationId} />
+        {:else if adjustment || suppliers.length}
           {#if !adjustment}
             <label>Proveedor
-              <select bind:value={supplierId} required disabled={busy}>
+              <select bind:value={supplierId} required disabled={locked}>
                 <option value="">Selecciona un proveedor</option>
                 {#each suppliers as supplier}
                   <option value={supplier.contactId}>{supplier.name} · {supplier.phone || supplier.contactId.slice(0,8)}</option>
                 {/each}
               </select>
             </label>
-            <label>Costo unitario (Bs)<input required disabled={busy} inputmode="decimal"
+            <label>Costo unitario (Bs)<input required disabled={locked} inputmode="decimal"
               pattern={"[0-9]+([.,][0-9]{1,2})?"} bind:value={cost} /></label>
           {/if}
           <label>Cantidad
-            <input required disabled={busy} inputmode={adjustment ? 'text' : 'decimal'}
+            <input required disabled={locked} inputmode={adjustment ? 'text' : 'decimal'}
               pattern={(adjustment ? '-?' : '') + '[0-9]{1,15}([.,][0-9]{1,3})?'} bind:value={qty}
               aria-describedby="hint" />
           </label>
           <small id="hint">Hasta 3 decimales.{adjustment ? ' Usa el signo − para descontar.' : ''}</small>
           {#if adjustment}
-            <label>Motivo<input required disabled={busy} maxlength="500" bind:value={reason} /></label>
+            <label>Motivo<input required disabled={locked} maxlength="500" bind:value={reason} /></label>
           {/if}
-          <button disabled={busy}>Registrar {adjustment ? 'ajuste' : 'compra'}</button>
+          <button disabled={locked}>Registrar {adjustment ? 'ajuste' : 'compra'}</button>
         {:else}
           <p><a href="/contactos">Agrega un proveedor</a> para registrar compras.</p>
         {/if}
@@ -194,10 +220,10 @@
         <h2>Historial reciente</h2>
         {#each movements as item (item.movementId)}
           <article>
-            <header><b>{item.cost === null ? 'Ajuste' : 'Compra'}</b>
+            <header><b>{item.transferId ? 'Traspaso' : item.cost === null ? 'Ajuste' : 'Compra'}</b>
               <b>{item.qty.startsWith('-') ? '' : '+'}{item.qty.replace('.', ',')}</b>
             </header>
-            <p>{item.reason ?? item.supplier}</p>
+            <p>{item.transferId ?? item.reason ?? item.supplier}</p>
             {#if item.cost !== null}
               <p>Bs {String(item.cost).padStart(3, '0').replace(/(..)$/, ',$1')} por unidad</p>
             {/if}

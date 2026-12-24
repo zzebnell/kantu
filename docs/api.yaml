@@ -747,6 +747,44 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /transfers:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+    post:
+      operationId: createTransfer
+      summary: Traspaso en línea de cantidad positiva. Requiere administrador o propietario en ambas sucursales.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [variantId, qty, operationId, toBranchId]
+              properties:
+                variantId: {type: string, format: uuid}
+                qty: {type: string, pattern: '^[0-9]{1,15}([.][0-9]{1,3})?$'}
+                operationId: {type: string, format: uuid}
+                toBranchId: {type: string, format: uuid}
+      responses:
+        '201':
+          description: Traspaso registrado. Repetir la clave con los mismos datos en el negocio devuelve el mismo ID.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [transferId]
+                properties:
+                  transferId: {type: string, format: uuid}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        # insufficient_stock u operation_conflict
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
   /stock/{variantId}:
     parameters:
       - {$ref: '#/components/parameters/Business'}
@@ -801,7 +839,8 @@ paths:
                         branchId: {type: string, format: uuid}
                         createdAt: {type: string, format: date-time}
                         qty: {type: string}
-                        origin: {type: string, enum: [purchase, adjustment]}
+                        origin: {type: string, enum: [purchase, adjustment, transfer]}
+                        transferId: {type: [string, 'null'], format: uuid}
                         purchaseId: {type: [string, 'null'], format: uuid}
                         supplier: {type: [string, 'null']}
                         reason: {type: [string, 'null']}

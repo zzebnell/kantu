@@ -22,9 +22,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     pool.close().await;
     let pool = kantu_api::runtime_pool()
         .max_connections(1)
-        .connect_with(options)
+        .connect_with(options.clone())
         .await?;
     verify_isolation(&pool).await?;
+    let pool = if env::var_os("TEST_CONCURRENCY").is_some() {
+        pool.close().await;
+        kantu_api::runtime_pool()
+            .min_connections(2)
+            .max_connections(2)
+            .connect_with(options)
+            .await?
+    } else {
+        pool
+    };
     let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {schema}.businesses"))
         .fetch_one(&admin)
         .await?;
