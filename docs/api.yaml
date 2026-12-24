@@ -850,6 +850,157 @@ paths:
         '404': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /shifts:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+    post:
+      operationId: openShift
+      summary: Registra el equipo para la cuenta y sucursal y abre un turno. Repetir los mismos datos devuelve el mismo turno.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [deviceId, shiftId, opening]
+              properties:
+                deviceId: {type: string, format: uuid}
+                shiftId: {type: string, format: uuid}
+                opening: {$ref: '#/components/schemas/Cents'}
+      responses:
+        '201':
+          description: Turno abierto.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shiftId]
+                properties:
+                  shiftId: {type: string, format: uuid}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /shifts/active/{device}:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+      - {name: device, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getActiveShift
+      summary: Consulta el turno activo visible para el equipo. Devuelve shift nulo si no existe.
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Estado de caja.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shift, canExpense]
+                properties:
+                  canExpense: {type: boolean}
+                  shift:
+                    type: [object, 'null']
+                    required: [shiftId, opening, expected]
+                    properties:
+                      shiftId: {type: string, format: uuid}
+                      opening: {$ref: '#/components/schemas/Cents'}
+                      expected: {type: integer, description: Efectivo esperado en centavos.}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /expenses:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+    post:
+      operationId: createExpense
+      summary: Registra un egreso de efectivo con motivo obligatorio. Requiere administrador o propietario.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/ShiftCommand'}
+                - type: object
+                  properties:
+                    payload:
+                      type: object
+                      additionalProperties: false
+                      required: [amount, reason]
+                      properties:
+                        amount: {$ref: '#/components/schemas/Cents', minimum: 1}
+                        reason: {type: string, minLength: 1, maxLength: 240, pattern: '\S'}
+      responses:
+        '201':
+          description: Egreso registrado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expenseId]
+                properties:
+                  expenseId: {type: string, format: uuid}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /shifts/close:
+    parameters:
+      - {$ref: '#/components/parameters/Business'}
+      - {$ref: '#/components/parameters/Branch'}
+    post:
+      operationId: closeShift
+      summary: Cierra el turno. Si el conteo difiere del efectivo esperado se exige un motivo no vacío.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/ShiftCommand'}
+                - type: object
+                  properties:
+                    payload:
+                      type: object
+                      additionalProperties: false
+                      required: [counted]
+                      properties:
+                        counted: {$ref: '#/components/schemas/Cents'}
+                        reason: {type: [string, 'null'], maxLength: 240}
+      responses:
+        '200':
+          description: Arqueo confirmado.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [expected, difference]
+                properties:
+                  expected: {type: integer, description: Fondo más movimientos netos de efectivo en centavos.}
+                  difference: {type: integer, description: Conteo menos efectivo esperado en centavos.}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '500': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
 components:
   requestBodies:
     CatalogCsv:
@@ -874,6 +1025,16 @@ components:
     session: {type: apiKey, in: cookie, name: kantu}
     csrf: {type: apiKey, in: header, name: X-CSRF-Token}
   schemas:
+    ShiftCommand:
+      description: Repetir la misma operación devuelve el resultado original incluso tras el cierre. Cambiar sus datos con el mismo operationId genera un conflicto (409).
+      type: object
+      additionalProperties: false
+      required: [operationId, deviceId, shiftId, payload]
+      properties:
+        operationId: {type: string, format: uuid}
+        deviceId: {type: string, format: uuid}
+        shiftId: {type: string, format: uuid}
+        payload: {type: object}
     Variant:
       type: object
       required: [sku, price, channels]

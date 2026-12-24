@@ -7,7 +7,7 @@
   let { children } = $props();
   let dark = $state(false);
   let account = $derived(page.url.pathname === '/cuenta');
-  const links = [['/', 'Panel'], ['/negocios', 'Mis negocios'], ['/productos', 'Productos'], ['/inventario', 'Inventario'], ['/contactos', 'Contactos'], ['/equipo', 'Equipo']];
+  const links = [['/', 'Panel'], ['/caja', 'Caja'], ['/negocios', 'Mis negocios'], ['/productos', 'Productos'], ['/inventario', 'Inventario'], ['/contactos', 'Contactos'], ['/equipo', 'Equipo']];
 
   onMount(() => {
     dark = document.documentElement.dataset.theme === 'dark';

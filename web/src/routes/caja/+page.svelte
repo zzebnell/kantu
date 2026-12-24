@@ -1,0 +1,173 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { http, HttpError, type User } from '#lib/http.ts';
+  import { options, selection } from '#lib/scope.ts';
+
+  type Register = { shift: { shiftId: string; opening: number; expected: number } | null; canExpense: boolean };
+  type Request = { path: '/shifts' | '/expenses' | '/shifts/close'; data: object };
+  let locationName = $state('');
+  let scope: ReturnType<typeof options>;
+  let deviceId = '';
+  let register = $state<Register>();
+  let pending = $state<Request>();
+  let busy = $state(false);
+  let online = $state(true);
+  let locked = $derived(!online || busy || !!pending);
+  let opening = $state('');
+  let amount = $state('');
+  let reason = $state('');
+  let counted = $state('');
+  let explanation = $state('');
+  let error = $state('');
+  let message = $state('');
+
+  function cents(input: string) {
+    if (!/^\d+([.,]\d{1,2})?$/.test(input)) return NaN;
+    const [whole, fraction = ''] = input.split(/[.,]/);
+    return Number(whole + fraction.padEnd(2, '0'));
+  }
+
+  function money(value: number) {
+    const digits = String(Math.abs(value)).padStart(3, '0');
+    return 'Bs ' + (value < 0 ? '-' : '') + digits.slice(0, -2) + ',' + digits.slice(-2);
+  }
+
+  async function refresh() {
+    register = await http<Register>('/shifts/active/' + deviceId, undefined, scope);
+  }
+
+  async function load() {
+    error = '';
+    try {
+      const { userId } = await http<User>('/me');
+      const { business, branch } = await selection(userId);
+      if (!branch) {
+        error = 'Selecciona una sucursal para abrir la caja.';
+        return;
+      }
+      locationName = business.name + ' · ' + branch.name;
+      scope = options(business.businessId, branch.branchId);
+      const key = ['kantu.device', userId, business.businessId, branch.branchId].join(':');
+      deviceId = localStorage.getItem(key) ?? crypto.randomUUID();
+      localStorage.setItem(key, deviceId);
+      await refresh();
+    } catch {
+      error = 'No se pudo consultar la caja. Revisa tu sesión y la conexión.';
+    }
+  }
+
+  onMount(() => {
+    online = navigator.onLine;
+    void load();
+  });
+
+  function submit(event: SubmitEvent, path: Request['path'], value: string) {
+    event.preventDefault();
+    if (locked) return;
+    const n = cents(value);
+    if (!Number.isSafeInteger(n) || (path === '/expenses' && !n)) {
+      error = 'Revisa el importe. Usa hasta dos decimales y un egreso mayor que cero.';
+      return;
+    }
+    const data = path === '/shifts'
+      ? { deviceId, shiftId: crypto.randomUUID(), opening: n }
+      : { deviceId, shiftId: register?.shift?.shiftId, operationId: crypto.randomUUID(),
+          payload: path === '/expenses' ? { amount: n, reason } : { counted: n, reason: explanation } };
+    pending = { path, data };
+    void send();
+  }
+
+  async function send() {
+    if (!pending || busy) return;
+    busy = true;
+    error = message = '';
+    const { path, data } = pending;
+    try {
+      const result = await http<{ expected: number; difference: number }>(path, data, scope);
+      pending = undefined;
+      message = path === '/shifts' ? 'Turno abierto.' : path === '/expenses' ? 'Egreso registrado.'
+        : 'Turno cerrado. Efectivo esperado ' + money(result.expected) + ' · Diferencia ' + money(result.difference);
+      opening = amount = reason = counted = explanation = '';
+    } catch (e) {
+      if (e instanceof HttpError && e.status < 500) {
+        pending = undefined;
+        error = e.status === 422 ? 'Revisa el importe y el motivo. Explica cualquier diferencia.'
+          : 'La operación fue rechazada. Verifica el turno y tus permisos.';
+      } else {
+        error = 'Sin confirmación. Reintenta la misma operación para verificar el resultado.';
+      }
+    }
+    try {
+      if (!pending) await refresh();
+    } catch {
+      register = undefined;
+      error = 'No se pudo actualizar la caja.';
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<svelte:window ononline={() => online = true} onoffline={() => online = false} />
+<svelte:head><title>Caja · Kantu</title></svelte:head>
+
+<main class="settings">
+  <h1>Caja</h1>
+  <p><a href="/negocios">{locationName || 'Mis negocios'}</a> · {online ? 'En línea' : 'Sin conexión'}</p>
+  <p role="status">{message}</p>
+  {#if error}<p role="alert">{error}</p>{/if}
+  {#if pending && !busy}
+    <button disabled={!online} onclick={send}>Reintentar</button>
+  {/if}
+  {#if register}
+    {#if register.shift}
+      <section class="panel balance">
+        <div><h2>Turno abierto</h2><p>Fondo inicial {money(register.shift.opening)}</p></div>
+        <div>Efectivo esperado<strong>{money(register.shift.expected)}</strong></div>
+      </section>
+      <div class="columns">
+        {#if register.canExpense}
+          <form class="panel" onsubmit={e => submit(e, '/expenses', amount)}>
+            <h2>Egreso</h2>
+            <label>Importe (Bs)<input inputmode="decimal" required bind:value={amount} disabled={locked} /></label>
+            <label>Motivo del egreso<input required maxlength="240" bind:value={reason} disabled={locked} /></label>
+            <button disabled={locked}>Registrar egreso</button>
+          </form>
+        {/if}
+        <form class="panel" onsubmit={e => submit(e, '/shifts/close', counted)}>
+          <h2>Arqueo</h2>
+          <label>Efectivo contado (Bs)<input inputmode="decimal" required bind:value={counted} disabled={locked} /></label>
+          <label>Motivo de la diferencia<input maxlength="240" required={cents(counted) !== register.shift.expected}
+            bind:value={explanation} disabled={locked} /></label>
+          <button class="secondary" disabled={locked}>Cerrar turno</button>
+        </form>
+      </div>
+    {:else}
+      <div class="columns">
+        <form class="panel" onsubmit={e => submit(e, '/shifts', opening)}>
+          <h2>Apertura de turno</h2>
+          <label>Fondo inicial (Bs)<input inputmode="decimal" required bind:value={opening} disabled={locked} /></label>
+          <button disabled={locked}>Abrir turno</button>
+        </form>
+      </div>
+    {/if}
+  {:else if error}
+    <button disabled={!online} onclick={load}>Actualizar caja</button>
+  {:else}
+    <p>Consultando turno…</p>
+  {/if}
+</main>
+
+<style>
+  .balance {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: center;
+    justify-content: space-between;
+    border-inline-start: .45rem solid var(--gold);
+    margin-top: 1.25rem;
+  }
+  strong { display: block; font-size: clamp(1.5rem, 4vw, 2rem); line-height: 1.25; }
+  main > button { margin-top: 1rem; }
+</style>
