@@ -2,6 +2,7 @@ mod catalog;
 mod contacts;
 mod identity;
 mod import;
+mod stock;
 mod team;
 mod tenancy;
 use std::time::Duration;
@@ -20,6 +21,7 @@ pub fn app(pool: PgPool) -> Router {
         .merge(contacts::routes())
         .merge(identity::routes())
         .merge(import::routes())
+        .merge(stock::routes())
         .merge(team::routes())
         .merge(tenancy::routes());
     Router::new().nest("/api/v1", api).with_state(pool)
