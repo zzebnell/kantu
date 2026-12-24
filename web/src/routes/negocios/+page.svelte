@@ -2,9 +2,7 @@
   import { onMount } from 'svelte';
   import { http, HttpError, type User } from '#lib/http.ts';
 
-  type Scope = { businessId: string; branchId: string };
-  type Business = Scope & { name: string };
-  type Branch = { branchId: string; name: string };
+  import { selection, options, remember, type Scope, type Business, type Branch } from '#lib/scope.ts';
   let businesses = $state<Business[]>([]);
   let branches = $state<Branch[]>([]);
   let businessId = $state('');
@@ -15,10 +13,6 @@
   let busy = $state(true);
   let error = $state('');
   let user = $state<User>();
-  const options = (businessId: string, branchId: string) => ({
-    headers: { 'X-Business-Id': businessId, 'X-Branch-Id': branchId }
-  });
-
   async function run(action: () => Promise<void>) {
     busy = true;
     error = '';
@@ -40,7 +34,7 @@
 
   function selectBranch(id: string) {
     branchId = id;
-    sessionStorage.setItem('scope:' + user!.userId, JSON.stringify({ businessId, branchId }));
+    remember(user!.userId, { businessId, branchId });
   }
 
   async function selectBusiness(id: string, preferred?: string) {
@@ -55,11 +49,12 @@
   onMount(() => {
     void run(async () => {
       const account = await http<User>('/me');
-      businesses = (await http<{ items: Business[] }>('/businesses')).items;
+      const active = await selection(account.userId);
       user = account;
-      const saved: Scope = JSON.parse(sessionStorage.getItem('scope:' + account.userId) ?? '{}');
-      const selected = businesses.find(item => item.businessId === saved.businessId) ?? businesses[0];
-      if (selected) await selectBusiness(selected.businessId, saved.branchId);
+      businesses = active.businesses;
+      branches = active.branches;
+      businessId = active.business?.businessId ?? '';
+      branchId = active.branch?.branchId ?? '';
     });
   });
 
@@ -83,7 +78,7 @@
 <svelte:head><title>Mis negocios · Kantu</title></svelte:head>
 <main>
   <article aria-busy={busy}>
-    <header><strong>Kantu</strong><a href="/cuenta">Mi cuenta</a></header>
+    <header><strong>Kantu</strong><a href="/equipo">Equipo</a><a href="/cuenta">Mi cuenta</a></header>
     <h1>Mis negocios</h1>
     {#if error}<p role="alert">{error}</p>{/if}
     {#if user}

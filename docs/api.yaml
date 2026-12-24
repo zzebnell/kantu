@@ -266,6 +266,105 @@ paths:
         '403': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /invites:
+    post:
+      operationId: invite
+      summary: El propietario envía un código de 30 minutos y reemplaza el anterior.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Business'}
+        - {$ref: '#/components/parameters/Branch'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Invitation'}
+      responses:
+        '201':
+          description: Invitación enviada.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [inviteId]
+                properties:
+                  inviteId: {type: string, format: uuid}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /invites/accept:
+    post:
+      operationId: acceptInvite
+      summary: Acepta una sola vez con la cuenta verificada del correo destinatario.
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Acceptance'}
+      responses:
+        '204': {description: Acceso concedido.}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /members:
+    get:
+      operationId: members
+      summary: Lista el equipo del negocio para el propietario.
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Business'}
+        - {$ref: '#/components/parameters/Branch'}
+      responses:
+        '200':
+          description: Integrantes y sucursales permitidas.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - {$ref: '#/components/schemas/Assignment'}
+                        - type: object
+                          required: [userId, email]
+                          properties:
+                            userId: {type: string, format: uuid}
+                            email: {$ref: '#/components/schemas/email'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /members/{userId}:
+    patch:
+      operationId: assign
+      summary: El propietario reemplaza los permisos. Una lista vacía para cajero o administrador quita el acceso. Debe quedar un propietario.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Business'}
+        - {$ref: '#/components/parameters/Branch'}
+        - {name: userId, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Assignment'}
+      responses:
+        '204': {description: Permisos actualizados.}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
 components:
   parameters:
     Business: {name: X-Business-Id, in: header, required: true, schema: {type: string, format: uuid}}
@@ -274,6 +373,29 @@ components:
     session: {type: apiKey, in: cookie, name: kantu}
     csrf: {type: apiKey, in: header, name: X-CSRF-Token}
   schemas:
+    Assignment:
+      type: object
+      required: [role, branchIds]
+      properties:
+        role: {type: string, enum: [owner, admin, cashier]}
+        branchIds:
+          description: Sucursales del negocio. Un propietario siempre puede usar todas y requiere al menos una.
+          type: array
+          uniqueItems: true
+          items: {type: string, format: uuid}
+    Invitation:
+      allOf:
+        - {$ref: '#/components/schemas/Assignment'}
+        - type: object
+          required: [email]
+          properties:
+            email: {$ref: '#/components/schemas/email'}
+            branchIds: {type: array, minItems: 1}
+    Acceptance:
+      type: object
+      required: [token]
+      properties:
+        token: {$ref: '#/components/schemas/token'}
     Name: {type: string, minLength: 1, maxLength: 120}
     email: {type: string, format: email, maxLength: 254}
     password: {type: string, format: password, minLength: 12, description: Hasta 256 bytes.}

@@ -70,7 +70,7 @@ struct Reset {
     password: String,
 }
 
-fn normalize(value: String) -> Result<String, Error> {
+pub fn normalize(value: String) -> Result<String, Error> {
     let email = value.trim().to_ascii_lowercase();
     if email.len() > 254 || !email.is_ascii() || email.parse::<Address>().is_err() {
         return Err(INVALID);

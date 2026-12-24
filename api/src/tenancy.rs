@@ -1,4 +1,5 @@
 use crate::identity::{Error, authenticate};
+use crate::team::Role;
 use axum::{
     Json, Router,
     extract::{State, rejection::JsonRejection},
@@ -22,10 +23,19 @@ pub fn routes() -> Router<PgPool> {
 pub struct Scope {
     pub tx: Tx,
     pub business_id: Uuid,
-    pub role: String,
+    role: Role,
 }
 
-async fn account_tx(pool: &PgPool, user_id: Uuid, business: Option<Uuid>) -> Result<Tx, Error> {
+impl Scope {
+    pub fn require(&self, minimum: Role) -> Result<(), Error> {
+        if self.role < minimum {
+            return Err(FORBIDDEN);
+        }
+        Ok(())
+    }
+}
+
+pub async fn account_tx(pool: &PgPool, user_id: Uuid, business: Option<Uuid>) -> Result<Tx, Error> {
     let mut tx = pool.begin().await?;
     sqlx::query(
         "SELECT set_config('kantu.user_id',$1,true), set_config('kantu.business_id',$2,true)",
@@ -49,17 +59,18 @@ pub async fn with_scope(pool: &PgPool, headers: &HeaderMap, write: bool) -> Resu
     let business_id = id("x-business-id")?;
     let branch_id = id("x-branch-id")?;
     let mut tx = account_tx(pool, user.user_id, Some(business_id)).await?;
-    let role = sqlx::query_scalar(
-        "SELECT m.role FROM memberships m JOIN branches b USING (business_id)
-         WHERE m.user_id=$1 AND m.business_id=$2 AND b.id=$3
-         AND (m.role='owner' OR m.branch_id=b.id) FOR SHARE OF m,b",
+    // Read assignments in a fresh statement after any pending membership edit commits.
+    let role: String = sqlx::query_scalar(
+        "SELECT role FROM memberships WHERE user_id=current_account() AND business_id=current_business() FOR SHARE",
     )
-    .bind(user.user_id)
-    .bind(business_id)
-    .bind(branch_id)
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(FORBIDDEN)?;
+    sqlx::query("SELECT id FROM branches WHERE business_id=current_business() AND id=$1 FOR SHARE")
+        .bind(branch_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(FORBIDDEN)?;
     sqlx::query("SELECT set_config('kantu.branch_id',$1,true)")
         .bind(branch_id.to_string())
         .execute(&mut *tx)
@@ -67,7 +78,7 @@ pub async fn with_scope(pool: &PgPool, headers: &HeaderMap, write: bool) -> Resu
     Ok(Scope {
         tx,
         business_id,
-        role,
+        role: Role::parse(&role)?,
     })
 }
 
@@ -189,10 +200,9 @@ async fn branches(
     headers: HeaderMap,
 ) -> Result<Json<List<Branch>>, Error> {
     let mut scope = with_scope(&pool, &headers, false).await?;
-    let rows=sqlx::query_as::<_,(Uuid,String)>(
-        "SELECT b.id,b.name FROM branches b JOIN memberships m USING (business_id)
-         WHERE m.user_id=current_account() AND (m.role='owner' OR b.id=m.branch_id) ORDER BY b.name,b.id")
-        .fetch_all(&mut *scope.tx).await?;
+    let rows = sqlx::query_as::<_, (Uuid, String)>("SELECT id,name FROM branches ORDER BY name,id")
+        .fetch_all(&mut *scope.tx)
+        .await?;
     scope.tx.commit().await?;
     Ok(Json(List {
         items: rows
@@ -213,9 +223,7 @@ async fn create_branch(
     body: Result<Json<NewBranch>, JsonRejection>,
 ) -> Result<(StatusCode, Json<BranchId>), Error> {
     let mut scope = with_scope(&pool, &headers, true).await?;
-    if scope.role != "owner" {
-        return Err(FORBIDDEN);
-    }
+    scope.require(Role::Owner)?;
     let Json(data) = body.map_err(|_| INVALID)?;
     let branch_id = insert_branch(&mut scope.tx, scope.business_id, &data.name).await?;
     scope.tx.commit().await?;

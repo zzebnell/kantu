@@ -11,3 +11,11 @@ Cada tabla privada nueva requiere `business_id`, referencias compuestas que incl
 La migración 002 crea el rol de grupo `kantu_runtime` si falta. Para ello necesita CREATEROLE o que el administrador lo prepare sin LOGIN, SUPERUSER ni BYPASSRLS. El migrador conserva la propiedad de las tablas. En despliegue, usar para la API una cuenta distinta, sin privilegios administrativos ni propiedad de tablas y con `GRANT kantu_runtime TO usuario_api`. La API ejecuta `SET ROLE kantu_runtime` en cada conexión y rechaza roles efectivos con SUPERUSER o BYPASSRLS. La aplicación es responsable de establecer el contexto y de no aceptar SQL del cliente.
 
 Las pruebas migran con la cuenta de Compose en un esquema nuevo. El pool de la API de prueba usa una conexión, comprueba que RLS está activa y verifica la limpieza del contexto tras rollback y commit. El administrador comprueba que el alta revertida desapareció.
+
+## Equipo y sucursales
+
+La migración 003 mantiene una membresía por cuenta y negocio. La sucursal inicial y las de `additional_branches` determinan las filas visibles por RLS. Se bloquea primero la membresía y después se leen las sucursales para ver las revocaciones confirmadas. Los módulos usan `Scope::require` con el rol mínimo de su operación. Cajero opera caja, administrador añade gestión y reportes, propietario añade equipo, titularidad y plan. El propietario accede a todas las sucursales, incluso las nuevas.
+
+Solo tras comprobar al propietario se activa `kantu.team_owner` dentro de la transacción. Las escrituras de equipo toman un bloqueo asesor por negocio sin espera para proteger al último propietario. Si hay contención devuelven 409. Al quitar la última sucursal se elimina la membresía y sus asignaciones.
+
+Antes de tener acceso, la cuenta verificada acepta un código de 30 minutos con sesión y CSRF. RLS comprueba correo y resumen del código. La API bloquea la invitación, fija el negocio, copia las asignaciones y consume el código en la misma transacción. El índice único por negocio y correo permite sustituir un código al reenviar. Una cuenta ya incorporada no puede recibir otro código para el mismo negocio.
