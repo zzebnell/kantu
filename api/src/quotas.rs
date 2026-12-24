@@ -64,6 +64,7 @@ async fn owner(pool: &PgPool, h: &HeaderMap) -> Result<Scope, Error> {
 struct CopyRequest {
     device_id: Uuid,
     token: Uuid,
+    previous_token: Option<Uuid>,
     paused: bool,
 }
 
@@ -76,9 +77,19 @@ async fn copy(
     let Json(d) = body.map_err(|_| INVALID)?;
     lock(&mut s).await?;
     check_device(&mut s, d.device_id).await?;
-    let changed = sqlx::query("UPDATE devices SET copy_token=CASE WHEN $3 THEN NULL ELSE $2 END,legacy_copy=false
-         WHERE id=$1 AND branch_id=current_branch() AND user_id=current_account() AND (copy_token=$2 OR (copy_token IS NULL AND NOT $3))")
-    .bind(d.device_id).bind(d.token).bind(d.paused).execute(&mut *s.tx).await?;
+    // An activation retries with the same candidate or atomically replaces
+    // the prior token. Only the current activation can surrender its copy.
+    let changed = sqlx::query(
+        "UPDATE devices SET copy_token=CASE WHEN $3 THEN NULL ELSE $2 END,legacy_copy=false
+         WHERE id=$1 AND branch_id=current_branch() AND user_id=current_account()
+         AND (copy_token=$2 OR (NOT $3 AND (copy_token IS NULL OR copy_token=$4)))",
+    )
+    .bind(d.device_id)
+    .bind(d.token)
+    .bind(d.paused)
+    .bind(d.previous_token)
+    .execute(&mut *s.tx)
+    .await?;
     if changed.rows_affected() == 0 {
         return Err(BUSY);
     }

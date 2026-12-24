@@ -48,6 +48,26 @@ test('cupos', async ({ api, browser }) => {
     return { ctx, page, disconnect, sell, click, deviceId, quotaId };
   }
   const a = await register('7'), b = await register('3');
+  // Delay a pause until after reactivation and lose the first activation
+  // acknowledgement after commit. Reload to prove retry survives a restart.
+  let latePause: object = {};
+  await a.page.route('**/api/v1/copies', route => {
+    latePause = route.request().postDataJSON();
+    return route.abort();
+  }, { times: 1 });
+  await a.click('Pausar copia');
+  await expect(a.page.getByRole('alert')).toContainText('reintentar la pausa');
+  await a.page.route('**/api/v1/copies', async route => {
+    expect((await route.fetch()).status()).toBe(204);
+    await route.abort();
+  }, { times: 1 });
+  await a.click('Preparar sin conexión');
+  await expect(a.page.getByRole('alert')).toContainText('No se pudo preparar');
+  await a.page.reload();
+  await a.click('Preparar sin conexión');
+  await expect(a.page.getByText('Caja preparada')).toBeVisible();
+  expect((await post('copies', latePause)).status()).toBe(409);
+  expect((await post('quotas/' + a.quotaId + '/release')).status()).toBe(409);
   expect(await get('stock/' + rice)).toEqual({ onHand: '10', available: '0' });
   expect((await post('adjustments', { variantId: rice, qty: '-1', reason: 'Merma' })).status()).toBe(409);
   const { branchId: toBranchId } = await (await post('branches', { name: 'Sur' })).json();

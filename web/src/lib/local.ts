@@ -69,10 +69,17 @@ export async function prepare(deviceId: string): Promise<void> {
   ]);
   await navigator.locks.request('kantu.copy:' + deviceId, async () => {
     const key = 'kantu.token:' + deviceId;
-    const token = localStorage.getItem(key) ?? crypto.randomUUID();
-    localStorage.setItem(key, token);
+    // Retain both ends of the rotation until the server confirms it. A
+    // restart can replay the same request whether or not it committed.
+    const previousToken = localStorage.getItem(key) ?? undefined;
+    const pending = localStorage.getItem(key + ':pending');
+    const token = pending && pending !== previousToken ? pending : crypto.randomUUID();
+    localStorage.setItem(key + ':pending', token);
     try {
-      await http('/copies', { deviceId, token, paused: false }, options(location.businessId, location.branchId));
+      await http('/copies', { deviceId, token, previousToken, paused: false },
+        options(location.businessId, location.branchId));
+      localStorage.setItem(key, token);
+      localStorage.removeItem(key + ':pending');
     } catch (error) {
       // A recovered register can still submit its original queue for review.
       if (!(error instanceof HttpError && error.code === 'device_lost' && await previousCount(location))) throw error;
@@ -102,6 +109,7 @@ export async function pauseCopy(saved: Local) {
     }
     const key = 'kantu.token:' + deviceId;
     const token = localStorage.getItem(key) ?? crypto.randomUUID();
+    if (localStorage.getItem(key + ':pending') === token) localStorage.removeItem(key + ':pending');
     await http('/copies', { deviceId, token, paused: true }, options(businessId, branchId));
     localStorage.removeItem(key);
   });

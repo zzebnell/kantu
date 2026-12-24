@@ -818,7 +818,7 @@ paths:
       - {$ref: '#/components/parameters/Branch'}
     post:
       operationId: registerCopy
-      summary: Activa o pausa la copia propia con el mismo token de perfil. Pausar exige retirar la copia con la cola vacía.
+      summary: Activa la copia con un token nuevo o pausa con el token vigente. Pausar exige retirar la copia con la cola vacía.
       security: [{session: [], csrf: []}]
       requestBody:
         required: true
@@ -831,6 +831,7 @@ paths:
               properties:
                 deviceId: {type: string, format: uuid}
                 token: {type: string, format: uuid}
+                previousToken: {type: string, format: uuid, description: Token anterior al renovar una copia activa. Repetir el mismo par si se pierde la respuesta.}
                 paused: {type: boolean}
       responses:
         '204': {description: Operación aplicada}
