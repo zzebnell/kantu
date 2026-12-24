@@ -13,7 +13,7 @@
 </script>
 
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { tick } from 'svelte';
   import { http } from '#lib/http.ts';
   import type { options } from '#lib/scope.ts';
 
@@ -151,12 +151,27 @@
     return () => { controller.abort(); URL.revokeObjectURL(url); };
   }
 
-  onMount(() => {
-    if (local) return;
-    void http<{ items: typeof customers }>('/contacts?kind=customer', undefined, scope)
-      .then(data => customers = data.items).catch(() => error = 'No se pudieron consultar los clientes.');
-    void http<{ photoId: string }>(qrPath, undefined, scope)
-      .then(data => photoId ||= data.photoId).catch(() => error = 'No se pudo consultar el QR.');
+  $effect(() => {
+    if (local) {
+      photoId = '';
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const options = { ...scope, signal };
+    void http<{ items: typeof customers }>('/contacts?kind=customer', undefined, options)
+      .then(data => {
+        if (signal.aborted) return;
+        customers = data.items;
+        if (customerId && !customers.some(c => c.contactId === customerId)) {
+          customerId = '';
+          authorizeCredit = false;
+        }
+      }).catch(() => { if (!signal.aborted) error = 'No se pudieron consultar los clientes.'; });
+    void http<{ photoId: string }>(qrPath, undefined, options)
+      .then(data => { if (!signal.aborted) photoId ||= data.photoId; })
+      .catch(() => { if (!signal.aborted) error = 'No se pudo consultar el QR.'; });
+    return () => controller.abort();
   });
 
   function confirm() {

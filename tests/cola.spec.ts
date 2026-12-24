@@ -11,6 +11,11 @@ test('cola', async ({ page, context }) => {
     name: 'Pan', category: 'Pan', variants: [{ sku: 'PAN', barcode: '123', price: 235, cost: 50, channels: ['pos'] }]
   } })).ok()).toBeTruthy();
   expect((await api.post('/api/v1/contacts', { headers, data: { name: 'Ana', kind: 'customer' } })).ok()).toBeTruthy();
+  const photo = { name: 'qr.png', mimeType: 'image/png', buffer: Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64') };
+  const { photoId } = await (await api.post('/api/v1/media', { headers, multipart: { file: photo } })).json();
+  const qr = '/api/v1/branches/' + branchId + '/qr';
+  expect((await api.put(qr, { headers, data: { photoId } })).status()).toBe(204);
   const button = (name: string) => page.getByRole('button', { name, exact: true });
   async function open(value: string) {
     await page.getByLabel('Fondo inicial').fill(value);
@@ -62,8 +67,14 @@ test('cola', async ({ page, context }) => {
   await page.getByRole('combobox', { name: 'Cliente' }).selectOption({ label: 'Ana' });
   await expect(page.getByLabel(/Autorizar fiado/)).toHaveCount(0);
   await expect(confirm).toBeDisabled();
+  await page.getByLabel('QR (Bs)').fill('1');
   await context.setOffline(false);
-  await page.reload();
+  await expect(page.getByText(/En línea · 0 pendientes/)).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Cliente' })).toHaveValue(/.+/);
+  await expect(page.getByLabel('Efectivo (Bs)')).toHaveValue('1');
+  await expect(page.getByLabel('Autorizar fiado de Bs 0,35')).toBeVisible();
+  await expect.poll(() => page.locator('img[alt="QR de la sucursal"]').evaluateAll(
+    images => images.some(image => (image as HTMLImageElement).naturalWidth > 0))).toBe(true);
   await button('Actualizar copia').click();
   await expect(button('Actualizar copia')).toBeEnabled();
   await context.setOffline(true);
