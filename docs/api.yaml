@@ -365,6 +365,157 @@ paths:
         '409': {$ref: '#/components/responses/Error'}
         '422': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /products:
+    post:
+      operationId: createProduct
+      summary: Crea un producto con una o más variantes.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Business'}
+        - {$ref: '#/components/parameters/Branch'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/ProductChanges'}
+                - type: object
+                  required: [name, category, variants]
+                  properties:
+                    archived: false
+                    variants:
+                      minItems: 1
+                      items:
+                        properties: {variantId: false}
+      responses:
+        '201':
+          description: Identificadores en el orden de creación.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [productId, variantIds]
+                properties:
+                  productId: {type: string, format: uuid}
+                  variantIds: {type: array, items: {type: string, format: uuid}}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /products/{id}:
+    patch:
+      operationId: editProduct
+      summary: Archivar conserva el historial y el SKU. Una variante completa con ID reemplaza sus datos, sin ID agrega una variante.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Business'}
+        - {$ref: '#/components/parameters/Branch'}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              {$ref: '#/components/schemas/ProductChanges'}
+      responses:
+        '204': {description: Cambios guardados.}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /variants:
+    get:
+      operationId: searchVariants
+      summary: Busca por nombre, categoría, código o SKU entre productos activos.
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Business'}
+        - {$ref: '#/components/parameters/Branch'}
+        - {name: q, in: query, schema: {type: string}}
+        - {name: cursor, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Hasta 50 variantes por ID ascendente. Los cajeros reciben los datos sin costo.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next, canEdit]
+                properties:
+                  canEdit: {type: boolean}
+                  next: {type: [string, 'null'], format: uuid}
+                  items:
+                    type: array
+                    items:
+                      allOf:
+                        - {$ref: '#/components/schemas/Variant'}
+                        - type: object
+                          required: [variantId, productId, name, category]
+                          properties:
+                            productId: {type: string, format: uuid}
+                            name: {$ref: '#/components/schemas/Name'}
+                            category: {$ref: '#/components/schemas/Name'}
+                            photoId: {type: [string, 'null'], format: uuid}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /media:
+    post:
+      operationId: uploadPhoto
+      summary: Adjunta una foto JPEG o PNG de hasta 2 MiB y 4096 px por lado.
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Business'}
+        - {$ref: '#/components/parameters/Branch'}
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+      responses:
+        '201':
+          description: Foto guardada para el negocio.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [photoId]
+                properties:
+                  photoId: {type: string, format: uuid}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /media/{id}:
+    get:
+      operationId: getPhoto
+      summary: Obtiene una foto del negocio.
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Business'}
+        - {$ref: '#/components/parameters/Branch'}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Foto original.
+          content:
+            image/jpeg: {}
+            image/png: {}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '404': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
 components:
   parameters:
     Business: {name: X-Business-Id, in: header, required: true, schema: {type: string, format: uuid}}
@@ -373,6 +524,30 @@ components:
     session: {type: apiKey, in: cookie, name: kantu}
     csrf: {type: apiKey, in: header, name: X-CSRF-Token}
   schemas:
+    Variant:
+      type: object
+      required: [sku, price, channels]
+      properties:
+        variantId: {type: string, format: uuid}
+        sku: {$ref: '#/components/schemas/Name'}
+        barcode: {type: [string, 'null'], minLength: 1, maxLength: 120}
+        price: {$ref: '#/components/schemas/Cents'}
+        cost: {$ref: '#/components/schemas/Cents'}
+        channels: {type: array, uniqueItems: true, items: {type: string, enum: [pos, web]}}
+    Cents: {type: integer, minimum: 0, maximum: 9007199254740991, description: Centavos de boliviano.}
+    ProductChanges:
+      type: object
+      properties:
+        name: {$ref: '#/components/schemas/Name'}
+        category: {$ref: '#/components/schemas/Name'}
+        photoId: {type: string, format: uuid}
+        archived: {type: boolean}
+        variants:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/Variant'}
+              - required: [cost]
     Assignment:
       type: object
       required: [role, branchIds]

@@ -5,7 +5,8 @@ edition = "2024"
 default-run = "kantu-api"
 
 [dependencies]
-axum = "0.8"
+axum = { version = "0.8", features = ["multipart"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 serde = { version = "1", features = ["derive"] }
 sqlx = { version = "0.8", default-features = false, features = ["migrate", "uuid", "postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
 tokio = { version = "1", features = ["signal", "macros", "net", "rt-multi-thread", "time"] }
