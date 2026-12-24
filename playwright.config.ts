@@ -7,15 +7,22 @@ const databaseUrl = process.env.TEST_DATABASE_URL
 
 export default defineConfig({
   testDir: './tests',
-  use: { baseURL: `http://${host}:${port}` },
-  webServer: {
-    command: 'cargo run --locked --package kantu-api',
+  use: { baseURL: `http://${host}:46102` },
+  webServer: [{
+    command: 'cargo run --locked --bin test_server',
     env: {
       API_ADDR: `${host}:${port}`,
-      DATABASE_URL: databaseUrl,
+      COOKIE_SECURE: 'false',
+      SMTP_PORT: '41025',
+      TEST_DATABASE_URL: databaseUrl,
     },
     port,
     timeout: 180_000,
+    gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
     reuseExistingServer: false,
-  },
+  }, {
+    command: "npm run dev -w web -- --host 127.0.0.1 --port 46102 --strictPort",
+    env: { API_TARGET: `http://${host}:${port}` },
+    port: 46102,
+  }],
 });

@@ -1,4 +1,9 @@
 services:
+  mailpit:
+    image: axllent/mailpit:v1.27
+    ports:
+      - "127.0.0.1:41025:1025"
+      - "127.0.0.1:48025:8025"
   postgres-test:
     image: postgres:17
     environment:

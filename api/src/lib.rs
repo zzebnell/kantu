@@ -1,3 +1,4 @@
+mod identity;
 use std::time::Duration;
 
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
@@ -8,7 +9,9 @@ use tokio::time::timeout;
 const HEALTH_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub fn app(pool: PgPool) -> Router {
-    let api = Router::new().route("/health", get(health));
+    let api = Router::new()
+        .route("/health", get(health))
+        .merge(identity::routes());
     Router::new().nest("/api/v1", api).with_state(pool)
 }
 

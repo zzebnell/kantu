@@ -1,4 +1,4 @@
-import { test as base, type APIRequestContext } from '@playwright/test';
+import { expect, test as base, type APIRequestContext } from '@playwright/test';
 
 export { expect } from '@playwright/test';
 
@@ -12,3 +12,15 @@ export const test = base.extend<{ api: APIRequestContext }>({
     }
   },
 });
+
+export async function mailToken(api: APIRequestContext, email: string, subject: string) {
+  const box = 'http://127.0.0.1:48025/api/v1';
+  let id: string | undefined;
+  await expect.poll(async () => {
+    const { messages } = await (await api.get(box + '/search', { params: { query: 'to:' + email } })).json();
+    id = messages.find((m: { Subject: string }) => m.Subject === subject)?.ID;
+    return id;
+  }).toBeTruthy();
+  const { Text } = await (await api.get(box + '/message/' + id)).json();
+  return Text.match(/[a-f0-9]{64}/)[0] as string;
+}

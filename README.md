@@ -13,9 +13,10 @@ Kantu es una aplicación de caja, inventario y tienda para comercios independien
 Desde la raíz del repositorio, inicia la base local de pruebas y ejecuta el servicio con las dependencias de `Cargo.lock`.
 
 ```sh
-docker compose up -d --wait postgres-test
-DATABASE_URL=postgres://kantu_test:kantu_test@127.0.0.1:45432/kantu_test \
-  cargo run --locked --package kantu-api
+docker compose up -d --wait postgres-test mailpit
+export DATABASE_URL=postgres://kantu_test:kantu_test@127.0.0.1:45432/kantu_test
+cargo run --locked --bin migrate
+COOKIE_SECURE=false cargo run --locked --package kantu-api
 ```
 
 La base usa el volumen `postgres-test-data` de Compose. El servicio escucha en `127.0.0.1:3000` de forma predeterminada. Usa `API_ADDR` para cambiar la dirección.
@@ -28,17 +29,22 @@ La ruta devuelve `200` y `{"database":"ready"}` cuando `SELECT 1` se completa. D
 
 ## Migraciones
 
-El servicio de salud funciona con una base vacía. Las migraciones de SQLx se incorporarán en `api/migrations/` al introducir las primeras tablas.
+El servicio arranca sin migrar. Antes de desplegar una versión, ejecuta `cargo run --locked --bin migrate` con `DATABASE_URL` de destino y credenciales de migración. El servicio de salud también funciona con una base vacía.
+
+## Cuenta y SMTP local
+
+Ejecuta `npm ci` y luego `npm run dev -w web`. Abre la ruta `/cuenta` en el servidor de Vite. El proxy de desarrollo usa `API_TARGET` (por defecto `http://127.0.0.1:3000`). Entra a [Mailpit](http://127.0.0.1:48025) para copiar los códigos de verificación y recuperación. La API envía mensajes sin TLS a un relay SMTP en 127.0.0.1, puerto `SMTP_PORT` (41025). Mailpit captura los mensajes solo para pruebas. No publiques sus puertos.
+
+Los códigos vencen en 30 minutos y solo sirve el último de cada tipo. Se admiten cinco solicitudes por correo y operación de registro, acceso o recuperación cada diez minutos. Las sesiones duran 12 horas. Usa `COOKIE_SECURE=false` solo para HTTP local. Para escrituras autenticadas, envía el valor de la cabecera `X-CSRF-Token` de `GET /api/v1/me` junto con la cookie de sesión.
 
 ## Pruebas
 
-Con `postgres-test` en ejecución, instala las dependencias fijadas por `package-lock.json` y ejecuta la prueba de salud.
+Con ambos servicios de Compose activos, ejecuta desde la raíz
 
 ```sh
 npm ci
-npx playwright test tests/salud.spec.ts --workers=1
+npx playwright install chromium --only-shell
+npm test
 ```
 
-Playwright arranca el servicio en `127.0.0.1:46101`, espera a que abra el puerto y lo detiene al terminar. El caso actual usa peticiones HTTP y se ejecuta sin instalar un navegador. Usa `TEST_DATABASE_URL` para indicar otra base exclusiva de pruebas. Ejecuta `npm test` para correr la suite completa.
-
-Para detener el entorno local y conservar el volumen de pruebas, ejecuta `docker compose down`.
+Playwright arranca API y web en los puertos 46101 y 46102 de loopback. El servidor de prueba migra un esquema exclusivo por ejecución y lo elimina al recibir SIGTERM. Usa `TEST_DATABASE_URL` para indicar otra base de pruebas con nombre terminado en `_test`. Para detener los servicios y conservar el volumen ejecuta `docker compose down`.

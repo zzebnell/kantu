@@ -3,3 +3,7 @@
 /node_modules/
 /test-results/
 /playwright-report/
+
+/web/.svelte-kit/
+/web/node_modules/
+/web/build/

@@ -32,3 +32,146 @@ paths:
                   database:
                     type: string
                     const: unavailable
+  /auth/register:
+    post:
+      operationId: register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {$ref: '#/components/schemas/email'}
+                password: {$ref: '#/components/schemas/password'}
+      responses:
+        '204':
+          description: Código enviado.
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /auth/verify:
+    post:
+      operationId: verify
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: {$ref: '#/components/schemas/token'}
+      responses:
+        '204':
+          description: Correo verificado.
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /auth/login:
+    post:
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {$ref: '#/components/schemas/email'}
+                password: {$ref: '#/components/schemas/password'}
+      responses:
+        '204':
+          description: Sesión iniciada por cookie HttpOnly.
+        '401': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /auth/recover:
+    post:
+      operationId: recover
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {$ref: '#/components/schemas/email'}
+      responses:
+        '204':
+          description: Solicitud recibida exista o no una cuenta.
+        '422': {$ref: '#/components/responses/Error'}
+        '429': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /auth/reset:
+    post:
+      operationId: reset
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: {$ref: '#/components/schemas/token'}
+                password: {$ref: '#/components/schemas/password'}
+      responses:
+        '204':
+          description: Contraseña actualizada y sesiones revocadas.
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /auth/logout:
+    post:
+      operationId: logout
+      security: [{session: [], csrf: []}]
+      responses:
+        '204':
+          description: Sesión revocada.
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /me:
+    get:
+      operationId: currentUser
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Cuenta verificada de la sesión.
+          headers:
+            X-CSRF-Token:
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [userId, email]
+                properties:
+                  userId: {type: string, format: uuid}
+                  email: {$ref: '#/components/schemas/email'}
+        '401': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: kantu}
+    csrf: {type: apiKey, in: header, name: X-CSRF-Token}
+  schemas:
+    email: {type: string, format: email, maxLength: 254}
+    password: {type: string, format: password, minLength: 12, description: Hasta 256 bytes.}
+    token: {type: string, pattern: '^[a-f0-9]{64}$'}
+  responses:
+    Error:
+      description: Sesión inválida (401), CSRF inválido (403), conflicto (409), entrada inválida (422), límite de intentos (429) o servicio no disponible (503).
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code]
+            properties:
+              code: {type: string}

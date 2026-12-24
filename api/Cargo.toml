@@ -2,9 +2,15 @@
 name = "kantu-api"
 version = "0.1.0"
 edition = "2024"
+default-run = "kantu-api"
 
 [dependencies]
 axum = "0.8"
 serde = { version = "1", features = ["derive"] }
-sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
-tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "time"] }
+sqlx = { version = "0.8", default-features = false, features = ["migrate", "uuid", "postgres", "runtime-tokio", "tls-rustls-ring-webpki"] }
+tokio = { version = "1", features = ["signal", "macros", "net", "rt-multi-thread", "time"] }
+argon2 = "0.5"
+rand_core = { version = "0.6", features = ["getrandom"] }
+sha2 = "0.10"
+uuid = { version = "1", features = ["serde", "v4"] }
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1"] }
