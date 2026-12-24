@@ -89,6 +89,7 @@
       {#if notice}<p role="status">{notice}</p>{/if}
       {#if step === 'logout'}
         <p>{email}</p>
+        <a href="/negocios">Mis negocios</a>
       {:else if step === 'verify' || step === 'reset'}
         <label>Código<input bind:value={token} required autocomplete="one-time-code" autocapitalize="none" /></label>
       {:else}
@@ -126,6 +127,7 @@
   form { display: grid; gap: 1rem; padding: clamp(1.25rem, 5vw, 2.4rem); background: var(--paper);
     box-shadow: 0 16px 60px #07574b16, 0 0 0 6px #ffffff45; border-radius: 1.6rem; }
   h1 { font-size: 1.9rem; margin: 0 0 .25rem; line-height: 1.15; }
+  a { color:inherit; font-weight:600; }
   label { font-size: .92rem; font-weight: 600; }
   input, button { color: inherit; font: inherit; border-radius: .8rem; min-height: 46px; }
   input { display:block; width:100%; box-sizing:border-box; padding: .6rem; margin-top: .4rem;

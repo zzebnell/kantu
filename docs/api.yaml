@@ -157,17 +157,130 @@ paths:
                   email: {$ref: '#/components/schemas/email'}
         '401': {$ref: '#/components/responses/Error'}
         '503': {$ref: '#/components/responses/Error'}
+  /businesses:
+    get:
+      operationId: listBusinesses
+      security: [{session: []}]
+      responses:
+        '200':
+          description: Registros accesibles para la cuenta.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [businessId, branchId, name]
+                      properties:
+                        businessId: {type: string, format: uuid}
+                        branchId: {type: string, format: uuid}
+                        name: {$ref: '#/components/schemas/Name'}
+        '401': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createBusiness
+      security: [{session: [], csrf: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, branchName]
+              properties:
+                name: {$ref: '#/components/schemas/Name'}
+                branchName: {$ref: '#/components/schemas/Name'}
+      responses:
+        '201':
+          description: Alta confirmada.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [businessId, branchId]
+                properties:
+                  businessId: {type: string, format: uuid}
+                  branchId: {type: string, format: uuid}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /branches:
+    get:
+      operationId: listBranches
+      security: [{session: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Business'}
+        - {$ref: '#/components/parameters/Branch'}
+      responses:
+        '200':
+          description: Registros accesibles para la cuenta.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [branchId, name]
+                      properties:
+                        branchId: {type: string, format: uuid}
+                        name: {$ref: '#/components/schemas/Name'}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createBranch
+      security: [{session: [], csrf: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Business'}
+        - {$ref: '#/components/parameters/Branch'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: {$ref: '#/components/schemas/Name'}
+      responses:
+        '201':
+          description: Alta confirmada.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [branchId]
+                properties:
+                  branchId: {type: string, format: uuid}
+        '401': {$ref: '#/components/responses/Error'}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
 components:
+  parameters:
+    Business: {name: X-Business-Id, in: header, required: true, schema: {type: string, format: uuid}}
+    Branch: {name: X-Branch-Id, in: header, required: true, schema: {type: string, format: uuid}}
   securitySchemes:
     session: {type: apiKey, in: cookie, name: kantu}
     csrf: {type: apiKey, in: header, name: X-CSRF-Token}
   schemas:
+    Name: {type: string, minLength: 1, maxLength: 120}
     email: {type: string, format: email, maxLength: 254}
     password: {type: string, format: password, minLength: 12, description: Hasta 256 bytes.}
     token: {type: string, pattern: '^[a-f0-9]{64}$'}
   responses:
     Error:
-      description: Sesión inválida (401), CSRF inválido (403), conflicto (409), entrada inválida (422), límite de intentos (429) o servicio no disponible (503).
+      description: Sesión inválida (401), CSRF inválido o acceso denegado (403), conflicto (409), entrada inválida (422), límite de intentos (429) o servicio no disponible (503).
       content:
         application/json:
           schema:

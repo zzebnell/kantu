@@ -29,7 +29,7 @@ La ruta devuelve `200` y `{"database":"ready"}` cuando `SELECT 1` se completa. D
 
 ## Migraciones
 
-El servicio arranca sin migrar. Antes de desplegar una versión, ejecuta `cargo run --locked --bin migrate` con `DATABASE_URL` de destino y credenciales de migración. El servicio de salud también funciona con una base vacía.
+El servicio arranca sin migrar. Antes de desplegar una versión, ejecuta `cargo run --locked --bin migrate` con `DATABASE_URL` de destino y credenciales de migración. La migración 002 prepara el rol restringido de la API. Consulta los [permisos de migración y ejecución](docs/arquitectura.md).
 
 ## Cuenta y SMTP local
 

@@ -1,4 +1,5 @@
 mod identity;
+mod tenancy;
 use std::time::Duration;
 
 use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
@@ -11,7 +12,8 @@ const HEALTH_TIMEOUT: Duration = Duration::from_secs(3);
 pub fn app(pool: PgPool) -> Router {
     let api = Router::new()
         .route("/health", get(health))
-        .merge(identity::routes());
+        .merge(identity::routes())
+        .merge(tenancy::routes());
     Router::new().nest("/api/v1", api).with_state(pool)
 }
 
@@ -32,6 +34,19 @@ async fn health(State(pool): State<PgPool>) -> (StatusCode, Json<Health>) {
             }),
         )
     }
+}
+
+pub fn runtime_pool() -> sqlx::postgres::PgPoolOptions {
+    sqlx::postgres::PgPoolOptions::new().after_connect(|conn, _| Box::pin(async move {
+        sqlx::query("SET ROLE kantu_runtime").execute(&mut *conn).await?;
+        let restricted: bool = sqlx::query_scalar(
+            "SELECT NOT (rolsuper OR rolbypassrls) FROM pg_roles WHERE rolname=current_user AND rolname='kantu_runtime'"
+        ).fetch_one(conn).await?;
+        if !restricted {
+            return Err(sqlx::Error::Protocol("unsafe runtime role".into()));
+        }
+        Ok(())
+    }))
 }
 
 #[cfg(test)]

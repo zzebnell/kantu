@@ -15,9 +15,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query(&format!("CREATE SCHEMA {schema}"))
         .execute(&admin)
         .await?;
-    let pool = PgPool::connect_with(options.options([("search_path", &schema)])).await?;
+    let options = options.options([("search_path", &schema)]);
+    let pool = PgPool::connect_with(options.clone()).await?;
     let migrations = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
     Migrator::new(migrations).await?.run(&pool).await?;
+    pool.close().await;
+    let pool = kantu_api::runtime_pool()
+        .max_connections(1)
+        .connect_with(options)
+        .await?;
+    verify_isolation(&pool).await?;
+    let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {schema}.businesses"))
+        .fetch_one(&admin)
+        .await?;
+    assert_eq!(count, 0, "rolled back business survived");
     let listener = TcpListener::bind(env::var("API_ADDR")?).await?;
     axum::serve(listener, kantu_api::app(pool))
         .with_graceful_shutdown(async {
@@ -29,5 +40,44 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     sqlx::query(&format!("DROP SCHEMA {schema} CASCADE"))
         .execute(&admin)
         .await?;
+    Ok(())
+}
+
+// A scoped insert must vanish on rollback. SET LOCAL must clear on both paths.
+async fn verify_isolation(pool: &PgPool) -> Result<(), sqlx::Error> {
+    let id = uuid::Uuid::new_v4();
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "SELECT set_config('kantu.business_id',$1,true),set_config('kantu.user_id',$1,true)",
+    )
+    .bind(id.to_string())
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("INSERT INTO businesses (id,name) VALUES ($1,'Rollback')")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.rollback().await?;
+    verify_clean(pool).await?;
+
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT set_config('kantu.business_id',$1,true)")
+        .bind(id.to_string())
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    verify_clean(pool).await
+}
+
+async fn verify_clean(pool: &PgPool) -> Result<(), sqlx::Error> {
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT current_business() IS NULL AND current_account() IS NULL
+         AND row_security_active('branches') AND row_security_active('businesses')
+         AND row_security_active('memberships')"
+        )
+        .fetch_one(pool)
+        .await?
+    );
     Ok(())
 }

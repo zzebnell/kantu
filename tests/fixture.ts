@@ -24,3 +24,15 @@ export async function mailToken(api: APIRequestContext, email: string, subject: 
   const { Text } = await (await api.get(box + '/message/' + id)).json();
   return Text.match(/[a-f0-9]{64}/)[0] as string;
 }
+
+export async function verifiedAccount(api: APIRequestContext) {
+  const email = crypto.randomUUID() + '@example.com';
+  const data = { email, password: 'Clave de prueba 123' };
+  const auth = '/api/v1/auth/';
+  expect((await api.post(auth + 'register', { data })).status()).toBe(204);
+  const token = await mailToken(api, email, 'Verifica tu correo');
+  expect((await api.post(auth + 'verify', { data: { token } })).status()).toBe(204);
+  expect((await api.post(auth + 'login', { data })).status()).toBe(204);
+  const me = await api.get('/api/v1/me');
+  return { ...await me.json(), headers: { 'X-CSRF-Token': me.headers()['x-csrf-token'] } };
+}
