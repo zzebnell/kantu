@@ -48,3 +48,15 @@ npm test
 ```
 
 Playwright arranca API y web en los puertos 46101 y 46102 de loopback. El servidor de prueba migra un esquema exclusivo por ejecución y lo elimina al recibir SIGTERM. Usa `TEST_DATABASE_URL` para indicar otra base de pruebas con nombre terminado en `_test`. Para detener los servicios y conservar el volumen ejecuta `docker compose down`.
+
+## Caja y cobros
+
+Consulta la [guía de caja](docs/caja.md) para abrir un turno, registrar cobros y fiados, gestionar devoluciones y hacer el arqueo.
+
+Para actualizar una instalación de la etapa de fiados, conserva el volumen de PostgreSQL y ejecuta el comando de migración de la sección **Arranque local** antes de iniciar la nueva API. La migración 011 añade devoluciones sin modificar los comprobantes anteriores.
+
+Para probar los cobros y las devoluciones simultáneas con dos conexiones a PostgreSQL, ejecuta desde la raíz con los servicios de Compose activos
+
+```sh
+TEST_CONCURRENCY=1 npx playwright test tests/deuda.spec.ts tests/devolucion.spec.ts --workers=1
+```
